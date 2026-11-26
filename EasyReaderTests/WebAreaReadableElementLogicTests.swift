@@ -3,6 +3,22 @@ import Testing
 @testable import EasyReader
 
 struct WebAreaReadableElementLogicTests {
+    // Header/nav 0..<10, body 11..<21, sidebar 22..<27, footer 30..<36 (U+FFFC and a space before it).
+    private static let page = "Home About\nBody text.\nLinks\n\u{FFFC} Footer"
+
+    @Test(
+        arguments: [
+            ([0..<10, 22..<27, 30..<36], 10..<22),  // header, sidebar and footer around the body (blanks and U+FFFC between)
+            ([0..<4, 2..<10], 10..<36),  // overlapping header and nav
+            ([11..<21], nil),  // only in the middle: nothing trimmed
+            ([], nil),
+            ([0..<10, 11..<36], nil),  // nothing left: read it all
+            ([0..<10, 40..<50], 10..<36),  // a region past the text is ignored
+        ] as [([Range<Int>], Range<Int>?)])
+    func trimsLeadingAndTrailingRegions(regions: [Range<Int>], expected: Range<Int>?) {
+        #expect(WebAreaReadableElement.trimming(regions, from: Self.page) == expected)
+    }
+
     @Test(
         arguments: [
             ("bold", 10, Selection(8..<12)),  // two past: snaps back

@@ -22,6 +22,7 @@ class ReadableElement: Readable {
     var selection: Selection?
     var contentStart: Int { 0 }
     var contentEnd: Int? { nil }
+    var skippedRanges: [Range<Int>] { [] }
     // Observe only while someone listens, so readables dropped during a search hold no AX observer.
     var onInvalidate: (() -> Void)? {
         didSet {

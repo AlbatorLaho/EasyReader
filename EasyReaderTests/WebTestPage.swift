@@ -33,6 +33,7 @@ enum WebTestPage {
         <textarea>Text area sentence one. Text area sentence two.</textarea>
         <h2>Scrolling</h2>
         \((1...40).map { "<p>Paragraph \($0) of filler text to make the page scroll. It has two sentences.</p>" }.joined(separator: "\n"))
+        <nav aria-label="Pages"><a href="https://example.com">Previous page</a> <a href="https://example.com">Next page</a></nav>
         <p>The end of the test page.</p>
         </main>
         <footer>Page footer.</footer>

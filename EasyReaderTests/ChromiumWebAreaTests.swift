@@ -215,6 +215,10 @@ extension IntegrationTests {
             try WebPageChecks.startsAtMainContent(try await readable())
         }
 
+        @Test func skipsNavigation() async throws {
+            try WebPageChecks.skipsNavigation(try await readable())
+        }
+
         @Test func readerAdvancesWithHighlight() async throws {
             let page = try await readable()
             let text = try #require(page.fullText)

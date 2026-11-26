@@ -173,6 +173,7 @@ final class MockReadable: Readable {
     var onInvalidate: (() -> Void)?
     var contentStart = 0
     var contentEnd: Int?
+    var skippedRanges: [Range<Int>] = []
     private(set) var history: [Selection] = []
     private(set) var scrolls: [Selection] = []
     /// EasyReader reads `selectedText` once per utterance it starts.
@@ -362,6 +363,18 @@ enum WebPageChecks {
         #expect(try Selection(of: "The end of the test page.", in: text).upperBound <= end)
         #expect(end <= (try Selection(of: "Page footer.", in: text)).lowerBound)
         #expect(page.selection == Selection(heading..<heading))
+    }
+
+    /// Navigation landmarks (the header's and one inside `<main>`) are skipped.
+    @MainActor
+    static func skipsNavigation(_ page: WebAreaReadableElement) throws {
+        let text = try #require(page.fullText)
+        for links in ["Home About", "Previous page Next page"] {
+            let range = try Selection(of: links, in: text)
+            #expect(page.skippedRanges.contains { $0.contains(range.lowerBound) && range.upperBound <= $0.upperBound }, "\(links)")
+        }
+        let body = try Selection(of: "The end of the test page.", in: text)
+        #expect(!page.skippedRanges.contains { $0.contains(body.lowerBound) })
     }
 
     /// Without a page selection, reading starts at the first visible text, not the top of the page.

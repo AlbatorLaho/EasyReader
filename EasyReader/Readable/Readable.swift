@@ -14,6 +14,8 @@ protocol Readable: AnyObject {
     var contentStart: Int { get }
     /// Where reading from inside the main content ends (before a web page's footer); nil = the text's end.
     var contentEnd: Int? { get }
+    /// Regions reading steps over (a web page's navigation), except one the selection starts in.
+    var skippedRanges: [Range<Int>] { get }
 
     func scroll(to selection: Selection, options: ScrollOptions)
 
@@ -32,6 +34,7 @@ protocol Readable: AnyObject {
 extension Readable {
     var contentStart: Int { 0 }
     var contentEnd: Int? { nil }
+    var skippedRanges: [Range<Int>] { [] }
     func textBlock(containing offset: Int) -> Selection? { nil }
     func didReach(_ offset: Int) -> Selection? { nil }
     func beginReading() {}
