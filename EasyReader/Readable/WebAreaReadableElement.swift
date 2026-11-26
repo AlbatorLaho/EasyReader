@@ -8,6 +8,9 @@ final class WebAreaReadableElement: ReadableElement {
     // Reports that aren't a user selection: the one when tracking began and the one right after our last set.
     private var baseline: Report?
     private var reportAfterSet: Report?
+    // While reading, a report counts only after `AXSelectedTextChanged` (no observer: `isUnchanged` guesses).
+    private var selectionObserver: AXNotificationObserver?
+    private var selectionChanged = false
 
     struct Report {
         let selection: Selection
@@ -59,6 +62,18 @@ final class WebAreaReadableElement: ReadableElement {
             Log.accessibility.debug("web area: turned on \(enabledAppFlags) for \(appDomain ?? "unknown app")")
         }
         watchAppFlags()
+        observeSelection()
+    }
+
+    private func observeSelection() {
+        guard selectionObserver == nil, let pid = try? handle.pid() else { return }
+        do {
+            let observer = try AXNotificationObserver(pid: pid) { [weak self] _, _ in self?.selectionChanged = true }
+            try observer.add(.selectedTextChanged, for: handle)
+            selectionObserver = observer
+        } catch {
+            Log.accessibility.error("Unable to observe web page selection changes: \(error)")
+        }
     }
 
     /// Takes over flags turned on to find this web area, to restore them in `endReading`.
@@ -91,6 +106,8 @@ final class WebAreaReadableElement: ReadableElement {
     override func endReading() {
         highlight(nil)
         restoreAppFlags()
+        selectionObserver = nil
+        selectionChanged = false
     }
 
     override var fullText: String? {
@@ -109,18 +126,21 @@ final class WebAreaReadableElement: ReadableElement {
     override var selection: Selection? {
         get {
             guard let text = fullText else { return nil }
-            let reported = report(in: text)
             if var tracked = trackedSelection {
                 if let trackedText, trackedText != text {
                     tracked = Self.locate(tracked.substring(of: trackedText), near: tracked.lowerBound, in: text, tolerance: 64)
                     Log.accessibility.debug("web area: page text changed; selection moved to \(tracked)")
                     track(tracked, in: text)
                 }
-                guard let reported, !isUnchanged(reported, tracked: tracked, in: text) else { return tracked }
+                if selectionObserver != nil {
+                    guard selectionChanged else { return tracked }
+                    selectionChanged = false
+                }
+                guard let reported = report(in: text), !isUnchanged(reported, tracked: tracked, in: text) else { return tracked }
                 Log.accessibility.debug("web area: browser selection changed to \(reported.selection)")
                 highlight(nil)
             }
-            if let reported {
+            if let reported = report(in: text) {
                 track(reported.selection, in: text)
                 baseline = reported
                 reportAfterSet = nil
@@ -167,13 +187,19 @@ final class WebAreaReadableElement: ReadableElement {
 
     /// Whether `reported` isn't a selection by the user.
     private func isUnchanged(_ reported: Report, tracked: Selection, in text: String) -> Bool {
-        let known = [baseline, reportAfterSet].compactMap { $0 }
-        return Self.isUnchanged(reported, known: known, tracked: Report(selection: tracked, string: tracked.substring(of: text)))
+        let tracked = Report(selection: tracked, string: tracked.substring(of: text))
+        if selectionObserver != nil { return Self.isOwn(reported, known: [reportAfterSet].compactMap { $0 }, tracked: tracked) }
+        return Self.isUnchanged(reported, known: [baseline, reportAfterSet].compactMap { $0 }, tracked: tracked)
     }
 
-    /// A known report or the tracked unit (same text within 64 chars), or overlapping the unit.
+    /// A known report or the tracked unit (same text within 64 chars).
+    nonisolated static func isOwn(_ reported: Report, known: [Report], tracked: Report) -> Bool {
+        known.contains { reported.matches($0) } || reported.matches(tracked)
+    }
+
+    /// Without notifications, also a report overlapping the unit (a stale one may be anywhere in it).
     nonisolated static func isUnchanged(_ reported: Report, known: [Report], tracked: Report) -> Bool {
-        if known.contains(where: { reported.matches($0) }) || reported.matches(tracked) { return true }
+        if isOwn(reported, known: known, tracked: tracked) { return true }
         let other = reported.selection
         return other.lowerBound < tracked.selection.upperBound && tracked.selection.lowerBound < other.upperBound
     }

@@ -53,6 +53,7 @@ struct AXNotification: Hashable {
     let name: String
 
     static let uiElementDestroyed = AXNotification(name: kAXUIElementDestroyedNotification)
+    static let selectedTextChanged = AXNotification(name: kAXSelectedTextChangedNotification)
 }
 
 // MARK: Attributes
