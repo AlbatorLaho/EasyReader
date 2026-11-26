@@ -1,7 +1,8 @@
 import NaturalLanguage
 
 final class NLTextSelector: TextSelector {
-    private let tagger = NLTagger(tagSchemes: [.lexicalClass])
+    // Same units as `.lexicalClass` without its part-of-speech tagging (stalls up to ~1 s on a book).
+    private let tagger = NLTagger(tagSchemes: [.tokenType])
     private let taggerUnit: NLTokenUnit
 
     init(unit: Selection.Unit) {
@@ -20,8 +21,8 @@ final class NLTextSelector: TextSelector {
             case .forward:
                 startIndex = selection.endIndex(in: string)
                 var tagRange: Range<String.Index>?
-                tagger.enumerateTags(in: startIndex..<string.endIndex, unit: taggerUnit, scheme: .lexicalClass) { tag, range in
-                    guard tag != .paragraphBreak else { return tagRange == nil }
+                tagger.enumerateTags(in: startIndex..<string.endIndex, unit: taggerUnit, scheme: .tokenType) { _, range in
+                    guard !Self.isParagraphBreak(string[range]) else { return tagRange == nil }
                     tagRange = range
                     // A list label ("81. ") is read with the unit after it.
                     return Self.isListLabel(string[startIndex..<range.upperBound])
@@ -30,8 +31,8 @@ final class NLTextSelector: TextSelector {
             case .backward:
                 endIndex = selection.startIndex(in: string)
                 var tagStart: String.Index?
-                tagger.enumerateTagsReversed(in: string.startIndex..<endIndex, unit: taggerUnit, scheme: .lexicalClass) { tag, range in
-                    guard tag != .paragraphBreak else { return tagStart == nil }
+                tagger.enumerateTagsReversed(in: string.startIndex..<endIndex, unit: taggerUnit, scheme: .tokenType) { _, range in
+                    guard !Self.isParagraphBreak(string[range]) else { return tagStart == nil }
                     let start = Self.skippingCitations(from: range.lowerBound, in: string)
                     // Only a citation's tail ("2] ") between the two boundaries: belongs to the unit before.
                     guard start < endIndex else { return true }
@@ -48,6 +49,11 @@ final class NLTextSelector: TextSelector {
         let result = Selection(startIndex..<endIndex, in: string)
         Log.selector.debug("\(taggerUnit.rawValue) \(direction) from \(selection) → \(result)")
         return result
+    }
+
+    /// Newlines only, like `.lexicalClass`'s `.paragraphBreak`.
+    static func isParagraphBreak(_ text: Substring) -> Bool {
+        !text.isEmpty && text.allSatisfy(\.isNewline)
     }
 
     /// Only a list item's label: "81. ", "iv) ", "b. ", "•" (NaturalLanguage makes a numbered one a sentence of its own).
