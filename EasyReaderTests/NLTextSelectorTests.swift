@@ -232,6 +232,17 @@ struct BlockSelectionTests {
         #expect(read == ["Last block.", "First one. Second one.", "Heading", ""])
     }
 
+    /// A blank in no block (Chromium: a line break between paragraphs) is stepped over.
+    @Test(arguments: [Selection.Direction.forward, .backward])
+    func blankOutsideBlocksIsSteppedOver(direction: Selection.Direction) {
+        let string = "First one.\u{FFFC}\nHeadingLast block."
+        let blocks = [Selection(0..<10), Selection(12..<19), Selection(19..<30)]
+        let selector = NLTextSelector(unit: .sentence)
+        let from = direction == .forward ? Selection(10..<10) : Selection(12..<12)
+        let found = selector.select(direction, from: from, in: string, blocks: { offset in blocks.first { $0.contains(offset) } })
+        #expect((string as NSString).substring(with: NSRange(found)) == (direction == .forward ? "Heading" : "First one."))
+    }
+
     /// Without block information, the whole string is used (the heading runs into the first sentence).
     @Test func unknownBlocksFallBackToWholeString() {
         let selector = NLTextSelector(unit: .sentence)
