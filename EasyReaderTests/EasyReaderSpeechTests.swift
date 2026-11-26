@@ -310,6 +310,34 @@ extension IntegrationTests {
             #expect(readable.selectedTexts.map { $0.trimmingCharacters(in: .whitespaces) } == ["Footer one.", "Footer two."])
         }
 
+        /// Reading steps over navigation both ways.
+        @Test func skipsSkippedRanges() async throws {
+            let text = "Main one. Nav one. Nav two. Main two."
+            let readable = MockReadable(text)
+            readable.skippedRanges = [try Selection(of: "Nav one. Nav two. ", in: text).lowerBound..<(try Selection(of: "Main two.", in: text)).lowerBound]
+            let stopped = recorder.expect(.stopped)
+            #expect(reader.start(reading: readable))
+            try await stopped.wait(timeout: 15)
+            #expect(readable.selectedTexts.map { $0.trimmingCharacters(in: .whitespaces) } == ["Main one.", "Main two."])
+            readable.selection = try Selection(of: "Main two.", in: text)
+            let reading = recorder.expect(.reading)
+            #expect(reader.start(reading: readable))
+            try await reading.wait(timeout: 10)
+            #expect(reader.skip(.backward))
+            #expect(readable.selectedUnit == "Main one.")
+        }
+
+        /// A selection inside navigation reads it.
+        @Test func readsSkippedRangeSelectedByUser() async throws {
+            let text = "Main one. Nav one. Nav two. Main two."
+            let readable = MockReadable(text, selection: try Selection(of: "Nav one.", in: text))
+            readable.skippedRanges = [try Selection(of: "Nav one. Nav two. ", in: text).lowerBound..<(try Selection(of: "Main two.", in: text)).lowerBound]
+            let stopped = recorder.expect(.stopped)
+            #expect(reader.start(reading: readable))
+            try await stopped.wait(timeout: 15)
+            #expect(readable.selectedTexts.map { $0.trimmingCharacters(in: .whitespaces) } == ["Nav one.", "Nav two.", "Main two."])
+        }
+
         @Test func startingOnSelectionScrollsToIt() throws {
             let text = "First one here. Second one here."
             let second = try Selection(of: "Second one here.", in: text)

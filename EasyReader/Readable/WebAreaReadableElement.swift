@@ -20,7 +20,7 @@ final class WebAreaReadableElement: ReadableElement {
 
     /// Only for the current main-actor turn: read several times per unit, but the page may change between units.
     private var cachedText: String?
-    private var cachedContent: (text: String, range: Range<Int>?)?
+    private var cachedContent: (text: String, landmarks: (content: Range<Int>?, navigation: [Range<Int>]))?
     private var cachedLastIndex: (text: String, index: Int)?
 
     /// App-wide AX flags this readable turned on, restored by `endReading`.
@@ -126,7 +126,9 @@ final class WebAreaReadableElement: ReadableElement {
                 reportAfterSet = nil
                 return reported.selection
             }
-            let start = max(visibleStartOffset(in: text) ?? 0, content(in: text)?.lowerBound ?? 0)
+            var start = max(visibleStartOffset(in: text) ?? 0, content(in: text)?.lowerBound ?? 0)
+            // Past navigation: else reading takes it for a selection there.
+            for region in landmarks(in: text).navigation where region.contains(start) { start = region.upperBound }
             Log.accessibility.debug("web area: no selection reported; starting at offset \(start)")
             return Selection(start..<start)
         }
@@ -400,33 +402,68 @@ final class WebAreaReadableElement: ReadableElement {
 
     override var contentStart: Int { fullText.flatMap { content(in: $0)?.lowerBound } ?? 0 }
     override var contentEnd: Int? { fullText.flatMap { content(in: $0)?.upperBound } }
+    override var skippedRanges: [Range<Int>] { fullText.map { landmarks(in: $0).navigation } ?? [] }
 
-    /// The text of `<main>`, else of the first `<article>`; nil if the page has neither.
-    private func content(in text: String) -> Range<Int>? {
-        if let cachedContent, cachedContent.text == text { return cachedContent.range }
+    private func content(in text: String) -> Range<Int>? { landmarks(in: text).content }
+
+    /// `content`: `<main>`, else the first `<article>`, else the page minus the landmarks at its start and end (nil: none); `navigation`: its navigation landmarks.
+    private func landmarks(in text: String) -> (content: Range<Int>?, navigation: [Range<Int>]) {
+        if let cachedContent, cachedContent.text == text { return cachedContent.landmarks }
         // Chromium: from the leaves where possible (measuring from the page start costs O(offset)).
         if isChromium { _ = leaves(for: text) }
         func measure(_ marker: AXTextMarker) -> Int? {
             leafOffset(of: marker, text: text) ?? offset(of: marker, in: text)
         }
-        let found = contentElement().flatMap { element -> Range<Int>? in
+        func range(of element: AXElement) -> Range<Int>? {
             guard let range = try? handle.attribute(.textMarkerRangeForUIElement, for: element),
                 let start = range.start.flatMap(measure),
                 let end = range.end.flatMap(measure), start <= end
             else { return nil }
             return start..<end
         }
-        Log.accessibility.debug("web area: main content at \(found.map { "\($0)" } ?? "none")")
-        cachedContent = (text, found)
-        return found
+        func elements(_ predicate: AXSearchPredicate) -> [(element: AXElement, subrole: String?)] {
+            ((try? handle.attribute(.uiElementsForSearchPredicate, for: predicate)) ?? []).compactMap(\.element)
+                .map { ($0, try? $0.attribute(.subrole)) }
+        }
+        let landmarks = elements(.landmark)
+        // Chromium doesn't know the article key: it returns every element.
+        let main =
+            landmarks.first { $0.subrole == "AXLandmarkMain" && hasContent($0.element) }?.element
+            ?? elements(.article).first { $0.subrole == "AXDocumentArticle" && hasContent($0.element) }?.element
+        let navigation = landmarks.filter { $0.subrole == "AXLandmarkNavigation" }.compactMap { range(of: $0.element) }
+        let content =
+            main.flatMap(range(of:))
+            ?? Self.trimming(landmarks.filter { Self.surroundingSubroles.contains($0.subrole ?? "") }.compactMap { range(of: $0.element) }, from: text)
+        Log.accessibility.debug("web area: main content at \(content.map { "\($0)" } ?? "none"), navigation at \(navigation)")
+        cachedContent = (text, (content, navigation))
+        return (content, navigation)
     }
 
-    private func contentElement() -> AXElement? {
-        func elements(_ predicate: AXSearchPredicate) -> [AXElement] {
-            ((try? handle.attribute(.uiElementsForSearchPredicate, for: predicate)) ?? []).compactMap(\.element)
+    private static let surroundingSubroles: Set = [
+        "AXLandmarkBanner", "AXLandmarkNavigation", "AXLandmarkSearch", "AXLandmarkComplementary", "AXLandmarkContentInfo",
+    ]
+
+    /// `text` minus the `regions` at its start and end (only blanks between them); nil if none or nothing is left.
+    nonisolated static func trimming(_ regions: [Range<Int>], from text: String) -> Range<Int>? {
+        let utf16 = Array(text.utf16)
+        let blank = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FFFC}"))
+        func isBlank(_ range: Range<Int>) -> Bool {
+            range.isEmpty || String(decoding: utf16[range], as: UTF16.self).unicodeScalars.allSatisfy(blank.contains)
         }
-        return elements(.landmark).lazy.filter { (try? $0.attribute(.subrole)) == "AXLandmarkMain" }.first(where: hasContent)
-            ?? elements(.article).lazy.first(where: hasContent)
+        let regions = regions.filter { $0.upperBound <= utf16.count }
+        var start = 0
+        for region in regions.sorted(by: { $0.lowerBound < $1.lowerBound }) where region.upperBound > start {
+            guard isBlank(start..<max(start, region.lowerBound)) else { break }
+            start = region.upperBound
+        }
+        var end = utf16.count
+        for region in regions.sorted(by: { $0.upperBound > $1.upperBound }) where region.lowerBound < end {
+            guard isBlank(min(end, region.upperBound)..<end) else { break }
+            end = region.lowerBound
+        }
+        // Landmarks only: read it all.
+        guard start > 0 || end < utf16.count, start < end, !isBlank(start..<end) else { return nil }
+        return start..<end
     }
 
     // Pages can hold empty ones (fetching the text instead costs 40 ms on Wikipedia).

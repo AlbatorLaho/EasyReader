@@ -184,6 +184,10 @@ extension IntegrationTests {
             try WebPageChecks.startsAtMainContent(try await readable())
         }
 
+        @Test func skipsNavigation() async throws {
+            try WebPageChecks.skipsNavigation(try await readable())
+        }
+
         /// `WKWebView` has no `AXStartTextMarkerForBounds`.
         @Test func startsAtVisibleTop() async throws {
             try await WebPageChecks.startsAtVisibleTop(try await readable())
