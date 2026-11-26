@@ -16,7 +16,12 @@ extension TextSelector {
             guard direction == .forward ? position < count : position > 0 else { return Selection(position..<position) }
             guard let range = block(direction == .forward ? position : position - 1),
                 range.lowerBound <= position, position <= range.upperBound, !range.isEmpty
-            else { break }
+            else {
+                // A blank in no block (Chromium): step over it, else the whole string runs blocks together.
+                guard let next = Self.skippingBlanks(direction, from: position, in: string) else { break }
+                position = next
+                continue
+            }
             let localStart = range.startIndex(in: string)
             let local = range.substring(of: string)
             // Rounded down to a character boundary: results are offset from there.
@@ -45,6 +50,18 @@ extension TextSelector {
             position = next
         }
         return Selection(position..<position)
+    }
+
+    /// Past the blanks at `position` (up to 64); nil if none.
+    private static func skippingBlanks(_ direction: Selection.Direction, from position: Int, in string: String) -> Int? {
+        let utf16 = string.utf16
+        var next = position
+        while abs(next - position) < 64, direction == .forward ? next < utf16.count : next > 0 {
+            let unit = utf16[utf16.index(utf16.startIndex, offsetBy: direction == .forward ? next : next - 1)]
+            guard let scalar = Unicode.Scalar(unit), scalar == "\u{FFFC}" || CharacterSet.whitespacesAndNewlines.contains(scalar) else { break }
+            next += direction == .forward ? 1 : -1
+        }
+        return next != position ? next : nil
     }
 
     private static func isBlank(_ selection: Selection, in string: String) -> Bool {
