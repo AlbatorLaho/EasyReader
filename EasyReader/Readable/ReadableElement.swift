@@ -104,8 +104,10 @@ class ReadableElement: Readable {
 }
 
 extension AXElement {
-    @MainActor func readableElement() throws -> ReadableElement? {
-        guard let role = try role(),
+    @MainActor func readableElement() throws -> ReadableElement? { try readableElement(role: role()) }
+
+    @MainActor func readableElement(role: AXRole?) throws -> ReadableElement? {
+        guard let role,
             let readableType = try ReadableElement.type(for: role, subrole: { try attribute(.subrole) })
         else { return nil }
         if readableType == WebAreaReadableElement.self, CatalystWebAreaReadableElement.matches(self) {
