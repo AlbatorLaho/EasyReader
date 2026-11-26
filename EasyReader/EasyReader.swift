@@ -591,7 +591,8 @@ extension EasyReader {
 
     /// BFS over children and parents, never climbing past the window.
     private func findReadableElement(from element: AXElement, limit: Int = 1000) -> ReadableElement? {
-        let startReadable = try? element.readableElement()
+        let startRole = try? element.role()
+        let startReadable = try? element.readableElement(role: startRole)
         // Focus is often deep inside one (a link in a web page): climb before the BFS fans out over the page.
         if startReadable == nil, let (ancestor, readable) = readableAncestor(of: element) {
             try? ancestor.set(.focused, to: true)
@@ -602,12 +603,12 @@ extension EasyReader {
 
         while !queue.isEmpty, visited.count <= limit {
             let current = queue.removeFirst()
-            if let readable = current == element ? startReadable : (try? current.readableElement()) {
+            let role = current == element ? startRole : (try? current.role())
+            if let readable = current == element ? startReadable : (try? current.readableElement(role: role)) {
                 Log.accessibility.debug("found \(type(of: readable)) after visiting \(visited.count) element(s)")
                 try? current.set(.focused, to: true)
                 return readable
             }
-            let role = try? current.role()
             Log.accessibility.debug("visiting \(role?.rawValue ?? "unknown role")")
             // Not every app supports navigation order (AppKit does).
             let children = (try? current.attribute(.childrenInNavigationOrder)) ?? (try? current.attribute(.children))
@@ -631,7 +632,7 @@ extension EasyReader {
             guard let parent = try? current.attribute(.parent),
                 let role = try? parent.role(), role != .window, role != .application
             else { return nil }
-            if let readable = try? parent.readableElement() {
+            if let readable = try? parent.readableElement(role: role) {
                 Log.accessibility.debug("found \(type(of: readable)) as an ancestor of the focused element")
                 return (parent, readable)
             }
