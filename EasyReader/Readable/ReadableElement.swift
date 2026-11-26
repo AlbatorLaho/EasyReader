@@ -33,6 +33,7 @@ class ReadableElement: Readable {
         }
     }
     private var observer: AXNotificationObserver?
+    private var lastText: String?
 
     private static let values: [AXRole: ReadableElement.Type] = [
         .textArea: TextAreaReadableElement.self,
@@ -67,6 +68,14 @@ class ReadableElement: Readable {
                 guard let self, app?.isActive != false, let (element, index) = firstCharacter() else { return nil }
                 return try? element.attribute(.boundsForRange, for: CFRange(location: index, length: 1))
             })
+    }
+
+    /// Same instance while unchanged, so `==` is instant (else ~150 ms per book-sized comparison).
+    func reusingLastText(_ text: String?) -> String? {
+        guard let text else { return nil }
+        if let lastText, (lastText as NSString).isEqual(to: text) { return lastText }
+        lastText = text
+        return text
     }
 
     func scroll(to selection: Selection, options: ScrollOptions) {}

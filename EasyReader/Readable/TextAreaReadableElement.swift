@@ -3,7 +3,7 @@ import Cocoa
 final class TextAreaReadableElement: ReadableElement {
     private let scroller: ScrollBarScroller?
 
-    override var fullText: String? { try? handle.attribute(.value) }
+    override var fullText: String? { reusingLastText(try? handle.attribute(.value)) }
     override var selectedText: String? { try? handle.attribute(.selectedText) }
     override var selection: Selection? {
         get {
