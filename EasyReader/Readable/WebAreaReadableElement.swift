@@ -95,7 +95,7 @@ final class WebAreaReadableElement: ReadableElement {
 
     override var fullText: String? {
         if let cachedText { return cachedText }
-        guard let start = startMarker, let end = endMarker, let text = string(from: start, to: end) else { return nil }
+        guard let start = startMarker, let end = endMarker, let text = reusingLastText(string(from: start, to: end)) else { return nil }
         cachedText = text
         Task { [weak self] in self?.cachedText = nil }
         return text
