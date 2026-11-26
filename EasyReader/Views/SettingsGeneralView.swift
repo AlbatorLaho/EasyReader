@@ -135,26 +135,25 @@ struct SettingsGeneralView: View {
     }
 
     @ViewBuilder private var mainShortcuts: some View {
-        KeyboardShortcuts.Recorder("Start/stop:", name: .toggleStartStop)
-        KeyboardShortcuts.Recorder("Faster:", name: .increaseRate)
-        KeyboardShortcuts.Recorder("Slower:", name: .decreaseRate)
-        KeyboardShortcuts.Recorder("Normal speed:", name: .defaultRate)
-        KeyboardShortcuts.Recorder(for: .readSelectionInReaderWindow)
+        ShortcutRecorder("Start/stop:", name: .toggleStartStop)
+        ShortcutRecorder("Faster:", name: .increaseRate)
+        ShortcutRecorder("Slower:", name: .decreaseRate)
+        ShortcutRecorder("Normal speed:", name: .defaultRate)
+        ShortcutRecorder("Open selection:", name: .readSelectionInReaderWindow)
             .info(
                 "Read the selected text of any app in a Reader window.",
                 "Like Services → \"Read with EasyReader\", but it works in any app and you pick the shortcut.",
                 "It gets the app's selection through accessibility, or by copying it (⌘C) when the app doesn't share it, then puts your clipboard back. Clipboard history apps may still catch the copy.",
                 "The text opens in a Reader window and is read from the start. Formatting isn't kept."
             )
-            .formLabel(Text("Open selection:"))
     }
 
     private var mediaKeyShortcuts: some View {
         GroupBox {
             Form {
-                KeyboardShortcuts.Recorder("Play/pause:", name: .togglePlayPause)
-                KeyboardShortcuts.Recorder("Skip forward:", name: .skipForward)
-                KeyboardShortcuts.Recorder("Skip backward:", name: .skipBackward)
+                ShortcutRecorder("Play/pause:", name: .togglePlayPause)
+                ShortcutRecorder("Skip forward:", name: .skipForward)
+                ShortcutRecorder("Skip backward:", name: .skipBackward)
             }
         } label: {
             Text("Optional with media keys")

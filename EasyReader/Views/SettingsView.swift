@@ -16,7 +16,6 @@ struct SettingsView: View {
         }
         .padding()
         .background(WindowReporter { SettingsOpener.reportedWindow = $0 })
-        .onAppear(perform: RecorderKeyboardFocus.install)
     }
 }
 

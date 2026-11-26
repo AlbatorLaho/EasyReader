@@ -86,6 +86,10 @@ extension KeyboardShortcuts.Name {
     static let decreaseRate = Self("DecreaseRate")
     static let defaultRate = Self("DefaultRate")
     static let readSelectionInReaderWindow = Self("ReadSelectionInReaderWindow")
+
+    static let all: [Self] = [
+        .toggleStartStop, .togglePlayPause, .skipForward, .skipBackward, .increaseRate, .decreaseRate, .defaultRate, .readSelectionInReaderWindow,
+    ]
 }
 
 extension AVSpeechSynthesisVoice: Defaults.Serializable {
