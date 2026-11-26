@@ -92,6 +92,23 @@ extension IntegrationTests {
             #expect(!expected.isEmpty)
         }
 
+        /// While reading, a selection made in the page inside the unit being read is noticed; our own sets aren't taken for one.
+        @Test func noticesSelectionInsideUnitWhileReading() async throws {
+            let readable = try await readable()
+            readable.beginReading()
+            Teardown.add { readable.endReading() }
+            let text = try #require(readable.fullText)
+            let unit = try Selection(of: "Emoji take two UTF-16 code units 😀, so offsets must not drift 🚀.", in: text)
+            readable.selection = unit
+            await settle()
+            #expect(readable.selection == unit)
+            let words = try Selection(of: "code units", in: text)
+            // Set through a second readable on the page, so to `readable` it's the user's.
+            let other = try #require(try readable.handle.readableElement() as? WebAreaReadableElement)
+            other.selection = words
+            try await waitUntil(timeout: 2, "selection inside the unit noticed") { readable.selection == words }
+        }
+
         @Test func selectorStepsThroughSentences() async throws {
             let readable = try await readable()
             let text = try #require(readable.fullText)

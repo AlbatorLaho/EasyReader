@@ -90,7 +90,20 @@ struct WebAreaReadableElementLogicTests {
         #expect(WebAreaReadableElement.isUnchanged(reported, known: [baseline], tracked: tracked) == expected)
     }
 
-    /// The user selecting inside the unit being read isn't noticed (known issue).
+    /// After a selection notification, only our own sets count as unchanged: a selection inside the unit is the user's.
+    @Test(
+        arguments: [
+            (Report(selection: Selection(104..<111), string: "tracked"), false),  // inside the unit
+            (Report(selection: Selection(100..<120), string: "The tracked unit is."), true),  // our set, echoed
+            (Report(selection: Selection(10..<14), string: "word"), true),  // reported late (Safari): the one after our set
+            (Report(selection: Selection(119..<130), string: "Next words."), false),
+        ] as [(Report, Bool)])
+    func reportIsOwn(reported: Report, expected: Bool) {
+        let afterSet = Report(selection: Selection(10..<14), string: "word")
+        #expect(WebAreaReadableElement.isOwn(reported, known: [afterSet], tracked: tracked) == expected)
+    }
+
+    /// Without selection notifications, the user selecting inside the unit being read isn't noticed (known issue).
     @Test func userSelectionInsideTrackedUnitIsIgnored() {
         let user = Report(selection: Selection(104..<111), string: "tracked")
         withKnownIssue {
