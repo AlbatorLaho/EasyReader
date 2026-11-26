@@ -140,6 +140,15 @@ struct NLTextSelectorTests {
 
     @Test(
         arguments: [
+            ("\n", true), ("\n\n", true), ("\r\n", true), ("\u{2029}", true), (" \n", false), ("\t\n", false), ("", false),
+            ("One.\n", false),
+        ] as [(String, Bool)])
+    func isParagraphBreak(text: String, expected: Bool) {
+        #expect(NLTextSelector.isParagraphBreak(Substring(text)) == expected)
+    }
+
+    @Test(
+        arguments: [
             ("1850.[2] It", "1850.[".utf16.count, "1850.[2] ".utf16.count),
             ("fast.[3][4]\nHistory", "fast.[".utf16.count, "fast.[3][4]\n".utf16.count),
             ("Open [ bracket", "Open [".utf16.count, "Open [".utf16.count),
