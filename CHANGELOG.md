@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.3 - 2026-12-02
+
+- Find articles on Chromium pages without checking every element
+- Tab through General settings column by column
+- Notice web page selections made inside the unit being read
+- Step over blanks between Chromium paragraphs
+- Skip web page navigation while reading
+- Find sentences without part-of-speech tagging
+- Reuse unchanged text so comparing it stays instant
+- Fetch each element's role once while finding the readable element
+- Record global shortcuts only when clicked
+
 ## 1.0.2 - 2026-11-25
 
 - Don't reopen Settings closed right after opening it
