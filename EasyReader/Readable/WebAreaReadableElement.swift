@@ -447,15 +447,14 @@ final class WebAreaReadableElement: ReadableElement {
             else { return nil }
             return start..<end
         }
-        func elements(_ predicate: AXSearchPredicate) -> [(element: AXElement, subrole: String?)] {
+        func elements(_ predicate: AXSearchPredicate) -> [AXElement] {
             ((try? handle.attribute(.uiElementsForSearchPredicate, for: predicate)) ?? []).compactMap(\.element)
-                .map { ($0, try? $0.attribute(.subrole)) }
         }
-        let landmarks = elements(.landmark)
-        // Chromium doesn't know the article key: it returns every element.
+        func subrole(_ element: AXElement) -> String? { try? element.attribute(.subrole) }
+        let landmarks = elements(.landmark).map { (element: $0, subrole: subrole($0)) }
         let main =
             landmarks.first { $0.subrole == "AXLandmarkMain" && hasContent($0.element) }?.element
-            ?? elements(.article).first { $0.subrole == "AXDocumentArticle" && hasContent($0.element) }?.element
+            ?? elements(.article).first { subrole($0) == "AXDocumentArticle" && hasContent($0) }
         let navigation = landmarks.filter { $0.subrole == "AXLandmarkNavigation" }.compactMap { range(of: $0.element) }
         let content =
             main.flatMap(range(of:))
