@@ -42,11 +42,11 @@ enum TestBrowser {
         return (process, profile)
     }
 
-    /// Opens `WebTestPage` in a new instance, killed at teardown.
+    /// Opens `html` (`WebTestPage` by default) in a new instance, killed at teardown.
     @MainActor
-    static func launchTestPage(features: [String] = []) throws -> Process {
+    static func launchTestPage(html: String = WebTestPage.html, features: [String] = []) throws -> Process {
         let page = FileManager.default.temporaryDirectory.appendingPathComponent("EasyReaderChromiumTestPage.html")
-        try WebTestPage.html.write(to: page, atomically: true, encoding: .utf8)
+        try html.write(to: page, atomically: true, encoding: .utf8)
         let (browser, profile) = try launch(page, features: features)
         Teardown.add {
             // SIGTERM only closes the browser's windows.
@@ -217,6 +217,14 @@ extension IntegrationTests {
 
         @Test func skipsNavigation() async throws {
             try WebPageChecks.skipsNavigation(try await readable())
+        }
+
+        @Test func startsAtArticleWithoutMain() async throws {
+            // Without the article, reading would start at this paragraph.
+            let html = WebTestPage.html.replacingOccurrences(of: "<main>", with: "<p>Outside the article.</p>\n<article>")
+                .replacingOccurrences(of: "</main>", with: "</article>")
+            let browser = try TestBrowser.launchTestPage(html: html)
+            try WebPageChecks.startsAtMainContent(try await TestBrowser.readable(in: browser))
         }
 
         @Test func readerAdvancesWithHighlight() async throws {

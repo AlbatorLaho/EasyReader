@@ -171,14 +171,16 @@ struct AXTextMarkerRange: AXValueConvertible, Equatable {
 
 struct AXSearchPredicate: AXEncodable {
     let searchKey: String
+    var resultsLimit = 1_000_000
 
     static let staticText = AXSearchPredicate(searchKey: "AXStaticTextSearchKey")
     static let landmark = AXSearchPredicate(searchKey: "AXLandmarkSearchKey")
-    static let article = AXSearchPredicate(searchKey: "AXArticleSearchKey")
+    // Chromium returns every element for this key.
+    static let article = AXSearchPredicate(searchKey: "AXArticleSearchKey", resultsLimit: 5000)
 
     var axValue: AnyObject {
         let predicate: [String: Any] = [
-            "AXSearchKey": searchKey, "AXDirection": "AXDirectionNext", "AXResultsLimit": 1_000_000,
+            "AXSearchKey": searchKey, "AXDirection": "AXDirectionNext", "AXResultsLimit": resultsLimit,
         ]
         return predicate as CFDictionary
     }
