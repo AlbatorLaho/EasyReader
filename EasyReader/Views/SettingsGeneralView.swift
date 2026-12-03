@@ -100,8 +100,9 @@ struct SettingsGeneralView: View {
                             )
                     }
                 }
+                .tabColumn()
 
-                shortcuts.fixedSize(horizontal: true, vertical: false)
+                shortcuts.fixedSize(horizontal: true, vertical: false).tabColumn()
             }
 
             VStack(alignment: .leading, spacing: 12) {
@@ -163,6 +164,13 @@ struct SettingsGeneralView: View {
                     "They work the same as the media keys: holding a skip shortcut keeps skipping, and play/pause follows \"When finished, play key\"."
                 )
         }
+    }
+}
+
+extension View {
+    /// Tab goes down this column before the next (macOS 13+).
+    @ViewBuilder fileprivate func tabColumn() -> some View {
+        if #available(macOS 13.0, *) { focusSection() } else { self }
     }
 }
 
