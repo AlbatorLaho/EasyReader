@@ -133,6 +133,17 @@ extension IntegrationTests {
             #expect(string(mixed, in: text).hasSuffix("text read inline."))
         }
 
+        @Test func pageNumberInParagraphDoesNotSplitIt() async throws {
+            let readable = try await readable()
+            let text = try #require(readable.fullText)
+            for part in ["runs on", "past a page"] {
+                let block = try #require(readable.textBlock(containing: try Selection(of: part, in: text).lowerBound))
+                #expect(string(block, in: text) == "This sentence runs on 43past a page number. It ends here.")
+            }
+            let before = try #require(readable.textBlock(containing: try Selection(of: "Before the page", in: text).lowerBound))
+            #expect(string(before, in: text) == "Before the page number.")
+        }
+
         /// List items (with their bullet) and table rows are blocks of their own, also inline ones (Chromium makes each cell a paragraph).
         @Test(arguments: [("First item", "Second item"), ("Bulleted one", "Bulleted two"), ("Row one", "Row two")] as [(String, String)])
         func itemsAreBlocks(item: String, next: String) async throws {

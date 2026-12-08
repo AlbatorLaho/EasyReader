@@ -677,6 +677,36 @@ final class WebAreaReadableElement: ReadableElement {
 
     // Needs web-area-anchored markers (leaf ones stop at the leaf); located by text near index + learned drift.
     override func textBlock(containing offset: Int) -> Selection? {
+        guard var block = paragraph(containing: offset) else { return nil }
+        // Chromium splits a paragraph at a floated page number.
+        for _ in 0..<4 {
+            guard let number = generatedLeaf(at: block.upperBound),
+                let next = paragraph(containing: number.range.upperBound), next.upperBound > block.upperBound
+            else { break }
+            block = Selection(block.lowerBound..<next.upperBound)
+        }
+        for _ in 0..<4 {
+            guard let number = generatedLeaf(at: block.lowerBound), number.range.lowerBound > 0,
+                let previous = paragraph(containing: number.range.lowerBound - 1), previous.lowerBound < block.lowerBound
+            else { break }
+            block = Selection(previous.lowerBound..<block.upperBound)
+        }
+        return block
+    }
+
+    /// A generated leaf touching `offset`, between leaves of one parent.
+    private func generatedLeaf(at offset: Int) -> PageLeaves.Leaf? {
+        guard let text = fullText, let leaves = leaves(for: text),
+            let leaf = [offset, offset - 1].lazy.compactMap({ leaves.leaf(containing: $0) }).first(where: {
+                $0.isGenerated && $0.range.lowerBound <= offset && offset <= $0.range.upperBound
+            }),
+            leaf.index > 0, let before = leaves.leaf(at: leaf.index - 1), let following = leaves.leaf(at: leaf.index + 1),
+            let parent = try? before.element.parent(), parent == (try? following.element.parent())
+        else { return nil }
+        return leaf
+    }
+
+    private func paragraph(containing offset: Int) -> Selection? {
         guard isChromium, let text = fullText else { return nil }
         var guess = offset - indexDrift
         // The nearest paragraphs found before and after `offset`, with their AX index ranges.
