@@ -187,7 +187,8 @@ final class WebAreaReadableElement: ReadableElement {
 
     /// Whether `reported` isn't a selection by the user.
     private func isUnchanged(_ reported: Report, tracked: Selection, in text: String) -> Bool {
-        let tracked = Report(selection: tracked, string: tracked.substring(of: text))
+        let set = Self.trimmingTrailingWhitespace(tracked, in: text)
+        let tracked = Report(selection: set, string: set.substring(of: text))
         if selectionObserver != nil { return Self.isOwn(reported, known: [reportAfterSet].compactMap { $0 }, tracked: tracked) }
         return Self.isUnchanged(reported, known: [baseline, reportAfterSet].compactMap { $0 }, tracked: tracked)
     }
@@ -405,10 +406,13 @@ final class WebAreaReadableElement: ReadableElement {
     private func markerRange(for selection: Selection, in text: String) -> AXTextMarkerRange? {
         guard let start = marker(at: selection.lowerBound, in: text) else { return nil }
         // A trailing newline's end marker is in the next paragraph; some pages drop a selection reaching it.
-        let trailing = String(selection.substring(of: text).reversed().prefix { $0.isWhitespace }).utf16.count
-        let upperBound = trailing < selection.count ? selection.upperBound - trailing : selection.upperBound
-        let end = selection.isEmpty ? start : marker(at: upperBound, in: text)
+        let end = selection.isEmpty ? start : marker(at: Self.trimmingTrailingWhitespace(selection, in: text).upperBound, in: text)
         return end.flatMap { range(from: start, to: $0) }
+    }
+
+    nonisolated static func trimmingTrailingWhitespace(_ selection: Selection, in text: String) -> Selection {
+        let trailing = String(selection.substring(of: text).reversed().prefix { $0.isWhitespace }).utf16.count
+        return trailing < selection.count ? Selection(selection.lowerBound..<selection.upperBound - trailing) : selection
     }
 
     /// `string` at `offset` in `text`, or at the nearest occurrence within `tolerance`.
@@ -531,6 +535,8 @@ final class WebAreaReadableElement: ReadableElement {
     // `AXTextOperation` selects nothing with web-area-anchored markers: they must be leaf-anchored.
     private func select(_ selection: Selection, in text: String) -> Bool {
         guard let leaves = leaves(for: text) else { return false }
+        // Some pages snap an end before a word to that word's end.
+        let selection = Self.trimmingTrailingWhitespace(selection, in: text)
         var parts = leaves.leaves(in: selection)
         if selection.isEmpty, let leaf = leaves.leaf(containing: selection.lowerBound) {
             parts = [(leaf, selection)]
