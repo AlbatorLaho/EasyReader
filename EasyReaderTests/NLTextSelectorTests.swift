@@ -129,6 +129,33 @@ struct NLTextSelectorTests {
         #expect(units(.backward, in: string) == expected)
     }
 
+    @Test func urlsStayInOneUnit() {
+        let string =
+            "Search at https://example.com/search?q=books for more. See example.com/x?y=z! Is it (www.foo.org/a?id=3)? Yes."
+        let expected = [
+            "Search at https://example.com/search?q=books for more.", "See example.com/x?y=z!", "Is it (www.foo.org/a?id=3)?", "Yes.",
+        ]
+        #expect(units(.forward, in: string) == expected)
+        #expect(units(.backward, in: string) == expected)
+    }
+
+    @Test func initialsStayInOneUnit() {
+        let string = "J. R. R. Tolkien wrote it, then C. S. Lewis did. Next one."
+        let expected = ["J. R. R. Tolkien wrote it, then C. S. Lewis did.", "Next one."]
+        #expect(units(.forward, in: string) == expected)
+        #expect(units(.backward, in: string) == expected)
+    }
+
+    @Test(
+        arguments: [
+            ("Mary T. ", "Jones", true), ("by C. ", "S. Lewis", true), ("Done. T. ", "Smith", true), ("T. ", "Smith", true),
+            ("vitamin A. ", "It", false), ("Mary T. ", "and", false), ("the U.S. ", "Then", false), ("Mary T.\n", "Jones", false),
+        ] as [(String, String, Bool)])
+    func isAfterInitial(before: String, after: String, expected: Bool) {
+        let string = before + after
+        #expect(NLTextSelector.isAfterInitial(string.index(string.startIndex, offsetBy: before.count), in: string) == expected)
+    }
+
     @Test(
         arguments: [
             ("81. ", true), (" iv) ", true), ("b. ", true), ("•", true), ("12345. ", false), ("Done. ", false), ("p. 34.", false),
