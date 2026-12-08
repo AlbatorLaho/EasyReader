@@ -75,6 +75,18 @@ extension IntegrationTests {
             #expect(fresh.selection == selection)
         }
 
+        @Test func selectsUnitEndingParagraph() async throws {
+            let readable = try await readable()
+            let text = try #require(readable.fullText)
+            let start = try Selection(of: "Guarded first", in: text).lowerBound
+            let unit = NLTextSelector(unit: .sentence).select(.forward, from: Selection(start..<start), in: text)
+            #expect(unit.substring(of: text) == "Guarded first paragraph.\n")
+            readable.selection = unit
+            await settle()
+            let fresh = try #require(try readable.handle.readableElement() as? WebAreaReadableElement)
+            #expect(fresh.selection == (try Selection(of: "Guarded first paragraph.", in: text)))
+        }
+
         /// A selection made in the page (from raw AX index markers, which don't match text offsets) is read back.
         @Test(arguments: [100, 400, 1000])
         func readsSelectionMadeInPage(index: Int) async throws {
