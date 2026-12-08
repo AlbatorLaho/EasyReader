@@ -34,6 +34,16 @@ enum WebTestPage {
         <h2>Scrolling</h2>
         \((1...40).map { "<p>Paragraph \($0) of filler text to make the page scroll. It has two sentences.</p>" }.joined(separator: "\n"))
         <nav aria-label="Pages"><a href="https://example.com">Previous page</a> <a href="https://example.com">Next page</a></nav>
+        <div id="guarded"><p>Guarded first paragraph.</p><p>Guarded second paragraph.</p></div>
+        <script>
+          document.addEventListener("selectionchange", () => {
+            const selection = getSelection();
+            if (selection.rangeCount == 0 || selection.isCollapsed) return;
+            const paragraph = node => (node.nodeType == 1 ? node : node.parentElement).closest("#guarded p");
+            const anchor = paragraph(selection.anchorNode), focus = paragraph(selection.focusNode);
+            if ((anchor || focus) && anchor != focus) selection.removeAllRanges();
+          });
+        </script>
         <p>The end of the test page.</p>
         </main>
         <footer>Page footer.</footer>

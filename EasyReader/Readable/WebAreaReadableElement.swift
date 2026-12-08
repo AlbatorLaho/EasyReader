@@ -404,7 +404,10 @@ final class WebAreaReadableElement: ReadableElement {
 
     private func markerRange(for selection: Selection, in text: String) -> AXTextMarkerRange? {
         guard let start = marker(at: selection.lowerBound, in: text) else { return nil }
-        let end = selection.isEmpty ? start : marker(at: selection.upperBound, in: text)
+        // A trailing newline's end marker is in the next paragraph; some pages drop a selection reaching it.
+        let trailing = String(selection.substring(of: text).reversed().prefix { $0.isWhitespace }).utf16.count
+        let upperBound = trailing < selection.count ? selection.upperBound - trailing : selection.upperBound
+        let end = selection.isEmpty ? start : marker(at: upperBound, in: text)
         return end.flatMap { range(from: start, to: $0) }
     }
 
