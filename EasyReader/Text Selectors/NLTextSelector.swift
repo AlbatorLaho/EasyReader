@@ -25,7 +25,7 @@ final class NLTextSelector: TextSelector {
                     guard !Self.isParagraphBreak(string[range]) else { return tagRange == nil }
                     tagRange = range
                     // A list label ("81. ") is read with the unit after it.
-                    return Self.isListLabel(string[startIndex..<range.upperBound])
+                    return Self.isListLabel(string[startIndex..<range.upperBound]) || Self.isFalseBoundary(range.upperBound, in: string)
                 }
                 endIndex = tagRange.map { Self.skippingCitations(from: $0.upperBound, in: string) } ?? string.endIndex
             case .backward:
@@ -37,12 +37,12 @@ final class NLTextSelector: TextSelector {
                     // Only a citation's tail ("2] ") between the two boundaries: belongs to the unit before.
                     guard start < endIndex else { return true }
                     // A list label right before the unit ("81. ") belongs to it.
-                    if let found = tagStart {
+                    if let found = tagStart, !Self.isFalseBoundary(found, in: string) {
                         if Self.isListLabel(string[start..<found]) { tagStart = start }
                         return false
                     }
                     tagStart = start
-                    return !Self.isListLabel(string[start..<endIndex])
+                    return Self.isFalseBoundary(start, in: string) || !Self.isListLabel(string[start..<endIndex])
                 }
                 startIndex = tagStart ?? string.startIndex
         }
@@ -65,6 +65,54 @@ final class NLTextSelector: TextSelector {
     // `\z`: unlike `$`, not before a final newline.
     private static let listLabel = try! NSRegularExpression(
         pattern: #"^[ \t ]*([0-9]{1,4}|[ivxlc]{1,6}|[IVXLC]{1,6}|[A-Za-z])[.)][ \t ]*\z|^[ \t ]*[•◦▪‣–-][ \t ]*\z"#)
+
+    static func isFalseBoundary(_ boundary: String.Index, in string: String) -> Bool {
+        isInsideURL(boundary, in: string) || isAfterInitial(boundary, in: string)
+    }
+
+    static func isAfterInitial(_ boundary: String.Index, in string: String) -> Bool {
+        var index = boundary
+        func previous() -> Character? { index > string.startIndex ? string[string.index(before: index)] : nil }
+        func stepBack() { index = string.index(before: index) }
+        while let character = previous(), character.isWhitespace, !character.isNewline { stepBack() }
+        guard previous() == "." else { return false }
+        stepBack()
+        guard let letter = previous(), letter.isUppercase else { return false }
+        stepBack()
+        if let character = previous(), !character.isWhitespace { return false }
+        while let character = previous(), character.isWhitespace, !character.isNewline { stepBack() }
+        var word = ""
+        while let character = previous(), !character.isWhitespace, word.count < 64 {
+            word.insert(character, at: word.startIndex)
+            stepBack()
+        }
+        var next = boundary
+        while next < string.endIndex, string[next].isWhitespace, !string[next].isNewline { next = string.index(after: next) }
+        guard next < string.endIndex, string[next].isUppercase else { return false }
+        let afterNext = string[string.index(after: next)...]
+        let nextIsInitial = afterNext.first == "." && afterNext.dropFirst().first?.isWhitespace != false
+        let previousStartsName =
+            word.isEmpty || word.last.map { ".!?".contains($0) } == true || word.first(where: \.isLetter)?.isUppercase == true
+        return nextIsInitial || previousStartsName
+    }
+
+    /// NaturalLanguage ends sentences at a URL's "?".
+    static func isInsideURL(_ boundary: String.Index, in string: String) -> Bool {
+        guard boundary > string.startIndex, boundary < string.endIndex,
+            !string[string.index(before: boundary)].isWhitespace, !string[boundary].isWhitespace
+        else { return false }
+        var start = boundary
+        while start > string.startIndex, case let previous = string.index(before: start), !string[previous].isWhitespace,
+            string.distance(from: previous, to: boundary) < 2048
+        {
+            start = previous
+        }
+        let token = String(string[start..<boundary])
+        return url.firstMatch(in: token, range: NSRange(token.startIndex..., in: token)) != nil
+    }
+
+    private static let url = try! NSRegularExpression(
+        pattern: #"^\W*([A-Za-z][A-Za-z0-9+.-]*://|www\.|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/)"#)
 
     /// NaturalLanguage ends sentences inside citations ("1850.[" + "2] It…"): moves such a boundary past them and the space after.
     static func skippingCitations(from boundary: String.Index, in string: String) -> String.Index {
