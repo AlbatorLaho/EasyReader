@@ -314,6 +314,15 @@ extension IntegrationTests {
             #expect(readable.selection == target)
         }
 
+        @Test func selectsUnitEndingInSpace() async throws {
+            let readable = try await readable()
+            let text = try #require(readable.fullText)
+            let sentence = "Snapping first sentence."
+            readable.selection = try Selection(of: sentence + " ", in: text)
+            try? await waitUntil(timeout: 2) { browserSelectedText(readable) == sentence }
+            #expect(browserSelectedText(readable) == sentence)
+        }
+
         @Test func readerAdvancesWithBrowserSelection() async throws {
             let page = try await readable()
             let text = try #require(page.fullText)
@@ -325,7 +334,7 @@ extension IntegrationTests {
             try await reading.wait(timeout: 10)
             try await waitUntil(timeout: 5, "reading to advance") { (page.selection?.lowerBound ?? 0) > first.lowerBound }
             let current = try #require(page.selection)
-            #expect(browserSelectedText(page) == page.selectedText)
+            #expect(browserSelectedText(page) == page.selectedText?.trimmingCharacters(in: .whitespacesAndNewlines))
             #expect(page.highlighted == nil)
             let stopped = recorder.expect(.stopped)
             reader.stop()

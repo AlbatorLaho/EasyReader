@@ -35,6 +35,7 @@ enum WebTestPage {
         \((1...40).map { "<p>Paragraph \($0) of filler text to make the page scroll. It has two sentences.</p>" }.joined(separator: "\n"))
         <nav aria-label="Pages"><a href="https://example.com">Previous page</a> <a href="https://example.com">Next page</a></nav>
         <div id="guarded"><p>Guarded first paragraph.</p><p>Guarded second paragraph.</p></div>
+        <p id="snapping">Snapping first sentence. Snapping second sentence.</p>
         <script>
           document.addEventListener("selectionchange", () => {
             const selection = getSelection();
@@ -42,6 +43,11 @@ enum WebTestPage {
             const paragraph = node => (node.nodeType == 1 ? node : node.parentElement).closest("#guarded p");
             const anchor = paragraph(selection.anchorNode), focus = paragraph(selection.focusNode);
             if ((anchor || focus) && anchor != focus) selection.removeAllRanges();
+            const node = selection.focusNode;
+            if (node.nodeType != 3 || !node.parentElement.closest("#snapping")) return;
+            let end = selection.focusOffset;
+            while (end < node.data.length && !/\\s/.test(node.data[end])) end++;
+            if (end != selection.focusOffset) selection.extend(node, end);
           });
         </script>
         <p>The end of the test page.</p>
