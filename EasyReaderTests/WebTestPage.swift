@@ -15,6 +15,8 @@ enum WebTestPage {
         <style>
           body { font: 20px/1.5 -apple-system, sans-serif; max-width: 40em; margin: 2em auto; padding: 0 1em; }
           textarea { width: 100%; height: 6em; font: inherit; }
+          .page-number::after { content: attr(data-page); float: right; }
+          .note::before { content: attr(data-value); }
         </style>
         </head>
         <body>
@@ -35,9 +37,12 @@ enum WebTestPage {
         \((1...40).map { "<p>Paragraph \($0) of filler text to make the page scroll. It has two sentences.</p>" }.joined(separator: "\n"))
         <nav aria-label="Pages"><a href="https://example.com">Previous page</a> <a href="https://example.com">Next page</a></nav>
         <div id="guarded"><p>Guarded first paragraph.</p><p>Guarded second paragraph.</p></div>
+        <p>Before the page number.</p><span class="page-number" data-page="42"></span><p>After the page number.</p>
+        <p id="noted">Noted first sentence.<a href="https://example.com"><sup class="note" data-value="3"></sup></a> Noted second sentence. Noted third sentence.<a href="https://example.com"><sup class="note" data-value="4"></sup></a></p>
         <p id="snapping">Snapping first sentence. Snapping second sentence.</p>
         <script>
           document.addEventListener("selectionchange", () => {
+            for (const note of document.querySelectorAll("#noted sup")) note.replaceWith(note.cloneNode());
             const selection = getSelection();
             if (selection.rangeCount == 0 || selection.isCollapsed) return;
             const paragraph = node => (node.nodeType == 1 ? node : node.parentElement).closest("#guarded p");

@@ -10,6 +10,8 @@ final class PageLeaves {
         let range: Selection
         /// Where `range` starts in the leaf's `AXValue` (leading whitespace the page text collapsed).
         let valueOffset: Int
+        /// CSS-generated (can't be selected), noted while alive: some pages re-create these.
+        let isGenerated: Bool
     }
 
     let text: String
@@ -18,6 +20,7 @@ final class PageLeaves {
     /// The slow way, through text markers.
     private let measure: (AXElement) -> Int?
     private var forms: [[Form]?]
+    private var generated: Set<Int> = []
     private var starts: [Int?]
     private var items: [Int: AXElement] = [:]
     private var itemsLookedUp: Set<Int> = []
@@ -31,6 +34,7 @@ final class PageLeaves {
     private static let maxTrimmedDistance = 8
 
     var count: Int { elements.count }
+    private(set) var hasStaleLeaves = false
     var cursorElement: AXElement? { cursor.map { elements[$0] } }
 
     init?(webArea: AXElement, text: String, measure: @escaping (AXElement) -> Int?) {
@@ -49,7 +53,7 @@ final class PageLeaves {
         let form = form(of: index, at: start)
         return Leaf(
             index: index, element: elements[index], range: Selection(start..<start + (form?.text.count ?? 0)),
-            valueOffset: form?.valueOffset ?? 0)
+            valueOffset: form?.valueOffset ?? 0, isGenerated: generated.contains(index))
     }
 
     /// The leaf holding `offset`, or the first one after it.
@@ -169,7 +173,13 @@ final class PageLeaves {
     // Also trimmed: Chromium's page text drops the space a line wraps at.
     private func forms(of index: Int) -> [Form] {
         if let forms = forms[index] { return forms }
-        let string = (try? elements[index].attribute(.value)) ?? ""
+        var string = ""
+        do {
+            string = try elements[index].attribute(.value) ?? ""
+            if (try? elements[index].attribute(.chromeNodeId))?.hasPrefix("-") == true { generated.insert(index) }
+        } catch AXFailure.error(.invalidUIElement, _) {
+            hasStaleLeaves = true
+        } catch {}
         var result = [Form(text: Array(string.utf16), valueOffset: 0)]
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty, trimmed != string, let range = string.range(of: trimmed) {

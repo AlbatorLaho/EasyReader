@@ -69,6 +69,7 @@ extension AXAttribute where Value == String {
     static var selectedText: Self { Self(kAXSelectedTextAttribute) }
     static var subrole: Self { Self(kAXSubroleAttribute) }
     static var identifier: Self { Self(kAXIdentifierAttribute) }
+    static var chromeNodeId: Self { Self("ChromeAXNodeId") }
 }
 
 extension AXAttribute where Value == CGFloat {

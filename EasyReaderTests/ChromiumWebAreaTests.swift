@@ -169,6 +169,13 @@ extension IntegrationTests {
             #expect(string(back, in: text) == "Reading should continue sentence by sentence, with links, bold and italic text read inline.")
         }
 
+        @Test func selectedTextLeavesOutGeneratedText() async throws {
+            let page = try await readable()
+            let text = try #require(page.fullText)
+            page.selection = try Selection(of: "3 Noted second sentence.", in: text)
+            #expect(page.selectedText == "  Noted second sentence.")
+        }
+
         @Test func selectionIsHighlightedByOverlay() async throws {
             let readable = try await readable()
             let text = try #require(readable.fullText)
@@ -321,6 +328,40 @@ extension IntegrationTests {
             readable.selection = try Selection(of: sentence + " ", in: text)
             try? await waitUntil(timeout: 2) { browserSelectedText(readable) == sentence }
             #expect(browserSelectedText(readable) == sentence)
+        }
+
+        @Test func readerSkipsPageNumber() async throws {
+            let page = try await readable()
+            let text = try #require(page.fullText)
+            page.selection = try Selection(of: "Before the page number.", in: text)
+            let reader = makeReader()
+            let reading = recorder.expect(.reading)
+            #expect(reader.start(reading: page))
+            try await reading.wait(timeout: 10)
+            try await waitUntil(timeout: 10, "reading past the page number") {
+                page.selectedText?.trimmingCharacters(in: .whitespacesAndNewlines) == "After the page number."
+            }
+            #expect(reader.state == .reading)
+            let stopped = recorder.expect(.stopped)
+            reader.stop()
+            try await stopped.wait(timeout: 5)
+        }
+
+        @Test func readerPassesFootnoteMarker() async throws {
+            let page = try await readable()
+            let text = try #require(page.fullText)
+            page.selection = try Selection(of: "Noted first sentence.", in: text)
+            let reader = makeReader()
+            let reading = recorder.expect(.reading)
+            #expect(reader.start(reading: page))
+            try await reading.wait(timeout: 10)
+            try await waitUntil(timeout: 10, "reading past the footnote markers") {
+                page.selectedText?.trimmingCharacters(in: .whitespacesAndNewlines) == "Snapping first sentence."
+            }
+            #expect(reader.state == .reading)
+            let stopped = recorder.expect(.stopped)
+            reader.stop()
+            try await stopped.wait(timeout: 5)
         }
 
         @Test func readerAdvancesWithBrowserSelection() async throws {
