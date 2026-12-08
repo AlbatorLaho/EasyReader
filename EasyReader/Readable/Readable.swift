@@ -16,6 +16,8 @@ protocol Readable: AnyObject {
     var contentEnd: Int? { get }
     /// Regions reading steps over (a web page's navigation), except one the selection starts in.
     var skippedRanges: [Range<Int>] { get }
+    /// A unit reading steps over (CSS-generated text).
+    func isSkipped(_ unit: Selection) -> Bool
 
     func scroll(to selection: Selection, options: ScrollOptions)
 
@@ -35,6 +37,7 @@ extension Readable {
     var contentStart: Int { 0 }
     var contentEnd: Int? { nil }
     var skippedRanges: [Range<Int>] { [] }
+    func isSkipped(_ unit: Selection) -> Bool { false }
     func textBlock(containing offset: Int) -> Selection? { nil }
     func didReach(_ offset: Int) -> Selection? { nil }
     func beginReading() {}

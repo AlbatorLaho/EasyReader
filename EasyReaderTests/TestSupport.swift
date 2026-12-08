@@ -174,6 +174,7 @@ final class MockReadable: Readable {
     var contentStart = 0
     var contentEnd: Int?
     var skippedRanges: [Range<Int>] = []
+    var skippedUnits: [String] = []
     private(set) var history: [Selection] = []
     private(set) var scrolls: [Selection] = []
     /// EasyReader reads `selectedText` once per utterance it starts.
@@ -186,6 +187,8 @@ final class MockReadable: Readable {
         selectedTexts.append(text)
         return text
     }
+
+    func isSkipped(_ unit: Selection) -> Bool { text(of: unit).map(skippedUnits.contains) ?? false }
 
     init(_ text: String, selection: Selection = Selection(), appDomain: String? = nil) {
         fullText = text

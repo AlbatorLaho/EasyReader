@@ -118,9 +118,17 @@ final class WebAreaReadableElement: ReadableElement {
         return text
     }
 
+    // Generated text becomes spaces, keeping offsets.
     override var selectedText: String? {
         guard let text = fullText, let selection else { return nil }
-        return selection.substring(of: text)
+        guard isChromium, let parts = leafParts(in: selection, text: text), parts.contains(where: \.leaf.isGenerated) else {
+            return selection.substring(of: text)
+        }
+        var utf16 = Array(selection.substring(of: text).utf16)
+        for (_, part) in parts.filter(\.leaf.isGenerated) {
+            for offset in part.lowerBound..<part.upperBound { utf16[offset - selection.lowerBound] = 0x20 }
+        }
+        return String(decoding: utf16, as: UTF16.self)
     }
 
     override var selection: Selection? {
@@ -439,6 +447,11 @@ final class WebAreaReadableElement: ReadableElement {
 
     private func content(in text: String) -> Range<Int>? { landmarks(in: text).content }
 
+    override func isSkipped(_ unit: Selection) -> Bool {
+        guard isChromium, let text = fullText, let parts = leafParts(in: unit, text: text), !parts.isEmpty else { return false }
+        return parts.allSatisfy(\.leaf.isGenerated)
+    }
+
     /// `content`: `<main>`, else the first `<article>`, else the page minus the landmarks at its start and end (nil: none); `navigation`: its navigation landmarks.
     private func landmarks(in text: String) -> (content: Range<Int>?, navigation: [Range<Int>]) {
         if let cachedContent, cachedContent.text == text { return cachedContent.landmarks }
@@ -534,16 +547,15 @@ final class WebAreaReadableElement: ReadableElement {
 
     // `AXTextOperation` selects nothing with web-area-anchored markers: they must be leaf-anchored.
     private func select(_ selection: Selection, in text: String) -> Bool {
-        guard let leaves = leaves(for: text) else { return false }
         // Some pages snap an end before a word to that word's end.
         let selection = Self.trimmingTrailingWhitespace(selection, in: text)
-        var parts = leaves.leaves(in: selection)
+        guard var parts = leafParts(in: selection, text: text), let leaves = pageLeaves else { return false }
         if selection.isEmpty, let leaf = leaves.leaf(containing: selection.lowerBound) {
             parts = [(leaf, selection)]
         }
         // A DOM selection ending in a list marker ("a. ", "• ") widens to the whole list.
-        while let first = parts.first, isListMarker(first.leaf.element) { parts.removeFirst() }
-        while let last = parts.last, isListMarker(last.leaf.element) { parts.removeLast() }
+        while let first = parts.first, first.leaf.isGenerated || isListMarker(first.leaf.element) { parts.removeFirst() }
+        while let last = parts.last, last.leaf.isGenerated || isListMarker(last.leaf.element) { parts.removeLast() }
         if parts.isEmpty, !selection.isEmpty, let last = lastLeafMarker {
             _ = textOperationSelect(range(from: last.marker, to: last.marker))
             return false
@@ -644,8 +656,13 @@ final class WebAreaReadableElement: ReadableElement {
         return leaf.range.lowerBound + max(0, before.utf16.count - leafMarkers.shift)
     }
 
+    private func leafParts(in selection: Selection, text: String) -> [(leaf: PageLeaves.Leaf, part: Selection)]? {
+        let parts = leaves(for: text)?.leaves(in: selection)
+        return pageLeaves?.hasStaleLeaves == true ? leaves(for: text)?.leaves(in: selection) : parts
+    }
+
     private func leaves(for text: String) -> PageLeaves? {
-        if let pageLeaves, pageLeaves.text == text { return pageLeaves }
+        if let pageLeaves, pageLeaves.text == text, !pageLeaves.hasStaleLeaves { return pageLeaves }
         let hint = pageLeaves?.cursorElement ?? reportedLeaf
         pageLeaves = PageLeaves(webArea: handle, text: text) { [weak self] element in
             guard let self, let range = try? handle.attribute(.textMarkerRangeForUIElement, for: element),

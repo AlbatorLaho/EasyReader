@@ -314,6 +314,13 @@ final class EasyReader: NSObject {
             nextSelection = textSelector.select(
                 direction, from: Selection(edge..<edge), in: fullText, blocks: { readable.textBlock(containing: $0) })
         }
+        for _ in 0..<100 {
+            guard !nextSelection.isEmpty, readable.isSkipped(nextSelection) else { break }
+            Log.reader.debug("nextSelection(\(direction)): skipping unit \(nextSelection)")
+            let edge = direction == .forward ? nextSelection.upperBound : nextSelection.lowerBound
+            nextSelection = textSelector.select(
+                direction, from: Selection(edge..<edge), in: fullText, blocks: { readable.textBlock(containing: $0) })
+        }
         // Reading the main content ends with it (a user selection past it reads on to the text's end).
         if direction == .forward, let end = readable.contentEnd, selection.lowerBound < end, nextSelection.lowerBound >= end {
             Log.reader.debug("nextSelection(forward): past the main content's end at \(end)")

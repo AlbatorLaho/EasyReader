@@ -327,6 +327,22 @@ extension IntegrationTests {
             #expect(readable.selectedUnit == "Main one.")
         }
 
+        @Test func skipsSkippedUnits() async throws {
+            let text = "Main one.\n42\nMain two."
+            let readable = MockReadable(text)
+            readable.skippedUnits = ["42"]
+            let stopped = recorder.expect(.stopped)
+            #expect(reader.start(reading: readable))
+            try await stopped.wait(timeout: 15)
+            #expect(readable.selectedTexts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } == ["Main one.", "Main two."])
+            readable.selection = try Selection(of: "Main two.", in: text)
+            let reading = recorder.expect(.reading)
+            #expect(reader.start(reading: readable))
+            try await reading.wait(timeout: 10)
+            #expect(reader.skip(.backward))
+            #expect(readable.selectedUnit == "Main one.")
+        }
+
         /// A selection inside navigation reads it.
         @Test func readsSkippedRangeSelectedByUser() async throws {
             let text = "Main one. Nav one. Nav two. Main two."
