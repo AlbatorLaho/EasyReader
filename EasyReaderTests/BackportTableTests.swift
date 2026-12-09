@@ -49,6 +49,10 @@ extension IntegrationTests {
                     BackportTableColumn("Name", value: \.name) { $item in
                         TextField("Name", text: $item.name)
                     }
+                    BackportTableColumn("Label") { $item in
+                        Text(item.name).fixedSize()
+                    }
+                    .width(min: 30, cap: 200, fitting: \.name)
                 }
             }
         }
@@ -258,6 +262,26 @@ extension IntegrationTests {
             #expect(table.selectedRowIndexes == IndexSet([0, 1]))
             await settle()
             #expect(model.selected == Set(model.rows[0...1].map(\.id)))
+        }
+
+        @Test func fittedColumnFollowsItsWidestRow() async throws {
+            let window = makeTestWindow(
+                NSHostingView(rootView: MultipleHarness(model: model)), frame: NSRect(x: 200, y: 200, width: 320, height: 200))
+            await settle()
+            let table = try #require(firstSubview(NSTableView.self, in: window.contentView))
+            let column = table.tableColumns[1]
+            let short = column.width
+            #expect(short > 30)
+            #expect(column.minWidth == short)
+
+            model.rows[1].name = "A much longer name than the others"
+            await settle()
+            #expect(column.width == 200)
+            #expect(column.minWidth == 200)
+
+            model.rows[1].name = "Beta"
+            await settle()
+            #expect(column.width == short)
         }
 
         /// Other controls respond to the first click, without selecting their row.
