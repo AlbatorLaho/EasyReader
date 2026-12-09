@@ -16,7 +16,7 @@ extension ReaderWindow {
 
         Skipping moves a whole sentence forward or back. If you'd rather read a paragraph at a time, switch to paragraphs in the Reading settings, and the skip keys will jump by paragraph instead.
 
-        Some words come out wrong. A voice might spell out GUI as G, U, I, or read "qty 2" exactly as written. Add a pronunciation to fix it, for every app or just one, then come back here to hear it.
+        Some things come out wrong. A voice might say "two hundred four" for room 204, or read LaTeX v2.09 like the rubber. Pronunciations fix that, for every app or just one. Import the examples in the Pronunciations settings, then come back here to hear the difference.
 
         Numbers are fine on their own: 3 apples, 12.5 percent, 1,024 bytes, the year 1999, and 7:30 in the morning.
 

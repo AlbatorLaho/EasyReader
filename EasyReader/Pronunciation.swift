@@ -94,44 +94,56 @@ struct Pronunciation: Identifiable, Hashable, Codable, Defaults.Serializable {
 struct PronunciationExample {
     let name: String
     let rule: Pronunciation
+    /// Another take on an earlier example: starts unchecked.
+    var isAlternative = false
 
     static var all: [PronunciationExample] {
         [
             PronunciationExample(
                 name: "Skips web links",
-                rule: Pronunciation(search: #"(https?://|www\.)\S*[\w/]"#, replace: "", isRegex: true)),
+                rule: Pronunciation(search: #"(https?://|www\.)\S*[\w/=#&%+~-]"#, replace: "", isRegex: true)),
             PronunciationExample(
                 name: "Reads web links as their domain",
                 rule: Pronunciation(
-                    search: #"(?:https?://(?:www\.)?|www\.)([\w-]+(?:\.[\w-]+)+)(?::\d+)?(?:[/?#]\S*[\w/]|/)?"#,
-                    replace: "$1", isRegex: true)),
-            PronunciationExample(
-                name: "Skips a lone ellipsis, or (…)",
-                rule: Pronunciation(search: #"^\s*[(\[]?(…|\.{3})[)\]]?\s*$"#, replace: "", isRegex: true)),
-            PronunciationExample(
-                name: "Skips a lone list bullet",
-                rule: Pronunciation(search: #"^\s*[•◦▪‣]\s*$"#, replace: "", isRegex: true)),
-            PronunciationExample(
-                name: "Skips references like [12]",
-                rule: Pronunciation(search: #"\[(\d+|[a-z]|note \d+|citation needed)\]"#, replace: "", isRegex: true)),
+                    search: #"(?:https?://(?:www\.)?|www\.)([\w-]+(?:\.[\w-]+)+)(?::\d+)?(?:[/?#]\S*[\w/=#&%+~-]|[/#])?"#,
+                    replace: "$1", isRegex: true),
+                isAlternative: true),
             PronunciationExample(
                 name: "Skips emoji",
                 rule: Pronunciation(
-                    search:
-                        #"(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\x{FE0F})(?:[\x{1F3FB}-\x{1F3FF}\x{FE0F}]|\x{200D}(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\x{FE0F}?))*"#,
+                    search: #"(?:\p{EPres}|\p{ExtPict}\uFE0F|[0-9#*]\uFE0F?\u20E3)(?:[\p{EMod}\uFE0F\x{E0020}-\x{E007F}]|\u200D\p{ExtPict})*"#,
                     replace: "", isRegex: true)),
             PronunciationExample(
                 name: "Reads en dash number ranges with “to”",
-                rule: Pronunciation(search: #"(\d+)\s*–\s*(\d+)"#, replace: "$1 to $2", isRegex: true)),
+                rule: Pronunciation(search: #"(\d+)–(\d+)"#, replace: "$1 to $2", isRegex: true)),
             PronunciationExample(
                 name: "Reads 101 as “one oh one”",
                 rule: Pronunciation(
-                    search: #"(?<![\d,.$€£¥+-])([1-9])0([1-9])(?![,.]?\d|\s*([%°]|(percent|dollars?|cents?|euros?|pounds?|yen|degrees?)\b))"#,
+                    search:
+                        #"(?<![\d,.$€£¥+-])([1-9])0([1-9])(?![,.]?\d|\s*([%°]|(percent|yen)\b)|\s+(?!(is|was|has)\b)\p{L}+s\b)"#,
                     replace: "$1 oh $2",
                     isRegex: true)),
             PronunciationExample(
                 name: "Reads v2.1 as “version 2.1”",
                 rule: Pronunciation(search: #"v(\d+(\.\d+)+)"#, replace: "version $1", isRegex: true)),
+            PronunciationExample(
+                name: "Reads w/ as “with”",
+                rule: Pronunciation(search: "w/", replace: "with")),
+            PronunciationExample(
+                name: "Reads w/o as “without”",
+                rule: Pronunciation(search: "w/o", replace: "without")),
+            PronunciationExample(
+                name: "Reads &c and &c. as “et cetera”",
+                rule: Pronunciation(search: "&c", replace: "et cetera")),
+            PronunciationExample(
+                name: "Reads IMO as “in my opinion”",
+                rule: Pronunciation(search: "IMO", replace: "in my opinion")),
+            PronunciationExample(
+                name: "Reads SQL as “sequel”",
+                rule: Pronunciation(search: "SQL", replace: "sequel")),
+            PronunciationExample(
+                name: "Says LaTeX as “lah-tek” (IPA)",
+                rule: Pronunciation(search: "LaTeX", replace: "ˈlɑtɛk", ignoreCase: false, isPhonetic: true)),
         ]
     }
 }

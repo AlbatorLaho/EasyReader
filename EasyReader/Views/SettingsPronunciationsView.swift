@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct SettingsPronunciationsView: View {
     @Default(.pronunciations) private var pronunciations
     @State private var selection: Pronunciation.ID?
-    @State private var previewText = "I like GUI apps, qty 2."
+    @State private var previewText = "In room 204 we use LaTeX v2.09 for pages 3–5."
     @State private var importResult: ImportResult?
     @State private var picker: PronunciationPicker.Request?
 
@@ -142,7 +142,8 @@ struct SettingsPronunciationsView: View {
         let examples = PronunciationExample.all
         var notes: [Pronunciation.ID: String] = [:]
         for example in examples { notes[example.rule.id] = example.name }
-        offerImport(of: examples.map(\.rule), from: "Examples", notes: notes, checksNew: false)
+        let alternatives = Set(examples.filter(\.isAlternative).map(\.rule.id))
+        offerImport(of: examples.map(\.rule), from: "Examples", notes: notes, unchecked: alternatives)
     }
 
     private func importFromVoiceOver() {
@@ -165,7 +166,8 @@ struct SettingsPronunciationsView: View {
     }
 
     private func offerImport(
-        of rules: [Pronunciation], from source: String, notes: [Pronunciation.ID: String] = [:], checksNew: Bool = true
+        of rules: [Pronunciation], from source: String, notes: [Pronunciation.ID: String] = [:],
+        unchecked: Set<Pronunciation.ID> = []
     ) {
         guard !rules.isEmpty else {
             importResult = ImportResult(title: "No Pronunciations", message: "\(source) has no pronunciations.")
@@ -174,7 +176,7 @@ struct SettingsPronunciationsView: View {
         let listed = Set(rules.filter { rule in pronunciations.contains { $0.matchesRule(of: rule) } }.map(\.id))
         picker = .init(
             title: source == "Examples" ? "Import Examples" : "Import from \(source)", action: "Import", rules: rules,
-            notes: notes, listed: listed, checksNew: checksNew,
+            notes: notes, listed: listed, unchecked: unchecked,
             perform: { add($0.map(\.withNewID)) })
     }
 
