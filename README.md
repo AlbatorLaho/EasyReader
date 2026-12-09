@@ -14,7 +14,7 @@ EasyReader reads your selection, then selects the next sentence (or paragraph) i
 - Can auto scroll the selection into view while reading
 - Reads text views, web pages, PDFs and Apple Books (see [Supported apps](#supported-apps))
 - Can read just the selected text in unsupported apps (optional)
-- Custom pronunciations (per app, regex or IPA), and can import them from VoiceOver
+- Custom pronunciations (per app, regex or IPA). Import ready-made examples or your VoiceOver pronunciations, and share them as a file
 - Global keyboard shortcuts
 - Can use the media keys and show in Now Playing
 

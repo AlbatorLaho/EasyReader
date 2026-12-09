@@ -8,6 +8,7 @@ struct SettingsPronunciationsView: View {
     @State private var selection: Pronunciation.ID?
     @State private var previewText = "I like GUI apps, qty 2."
     @State private var importResult: ImportResult?
+    @State private var picker: PronunciationPicker.Request?
 
     @MainActor private static let previewSynthesizer = AVSpeechSynthesizer()
 
@@ -43,12 +44,19 @@ struct SettingsPronunciationsView: View {
                             .disabled(selection == nil)
                             .help("Remove the selected pronunciation")
                         Spacer()
-                        Button("Import from VoiceOver", action: importFromVoiceOver)
-                            .help("Add the pronunciations from VoiceOver Utility → Speech → Pronunciation")
-                            .alert(item: $importResult) { result in
-                                Alert(title: Text(result.title), message: result.message.map(Text.init))
-                            }
+                        Menu("Import") {
+                            Button("Examples…", action: importExamples)
+                            Button("From VoiceOver…", action: importFromVoiceOver)
+                            Button("From File…", action: importFromFile)
+                        }
+                        .fixedSize()
+                        Button("Export…", action: export)
+                            .disabled(pronunciations.isEmpty)
                     }
+                    .alert(item: $importResult) { result in
+                        Alert(title: Text(result.title), message: result.message.map(Text.init))
+                    }
+                    .sheet(item: $picker) { PronunciationPicker($0) }
                     .padding(.top, 6)
                 }
             } label: {
@@ -130,19 +138,67 @@ struct SettingsPronunciationsView: View {
         self.selection = pronunciations.isEmpty ? nil : pronunciations[min(index, pronunciations.count - 1)].id
     }
 
+    private func importExamples() {
+        let examples = PronunciationExample.all
+        var notes: [Pronunciation.ID: String] = [:]
+        for example in examples { notes[example.rule.id] = example.name }
+        offerImport(of: examples.map(\.rule), from: "Examples", notes: notes, checksNew: false)
+    }
+
     private func importFromVoiceOver() {
         guard let rules = Pronunciation.voiceOverPronunciations() else {
             importResult = ImportResult(title: "Couldn't Read VoiceOver Pronunciations", message: "VoiceOver's preferences weren't found.")
             return
         }
-        let new = rules.filter { rule in !pronunciations.contains { $0.matchesRule(of: rule) } }
-        pronunciations.append(contentsOf: new)
-        importResult = ImportResult(
-            title: new.isEmpty ? "No New Pronunciations" : "Imported \(new.count) Pronunciation\(new.count == 1 ? "" : "s")",
-            message: new.isEmpty
-                ? "All \(rules.count) of VoiceOver's pronunciations are already in the list."
-                : rules.count == new.count ? nil : "\(rules.count - new.count) already in the list were skipped."
-        )
+        offerImport(of: rules, from: "VoiceOver")
+    }
+
+    private func importFromFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            offerImport(of: try Pronunciation.imported(from: Data(contentsOf: url)), from: url.lastPathComponent)
+        } catch {
+            importResult = ImportResult(title: "Couldn't Import Pronunciations", message: "“\(url.lastPathComponent)” isn't a pronunciations file.")
+        }
+    }
+
+    private func offerImport(
+        of rules: [Pronunciation], from source: String, notes: [Pronunciation.ID: String] = [:], checksNew: Bool = true
+    ) {
+        guard !rules.isEmpty else {
+            importResult = ImportResult(title: "No Pronunciations", message: "\(source) has no pronunciations.")
+            return
+        }
+        let listed = Set(rules.filter { rule in pronunciations.contains { $0.matchesRule(of: rule) } }.map(\.id))
+        picker = .init(
+            title: source == "Examples" ? "Import Examples" : "Import from \(source)", action: "Import", rules: rules,
+            notes: notes, listed: listed, checksNew: checksNew,
+            perform: { add($0.map(\.withNewID)) })
+    }
+
+    private func add(_ rules: [Pronunciation]) {
+        pronunciations.append(contentsOf: rules)
+        selection = rules.last?.id
+    }
+
+    private func export() {
+        picker = .init(
+            title: "Export Pronunciations", action: "Export…", rules: pronunciations,
+            perform: { rules in DispatchQueue.main.async { save(rules) } })
+    }
+
+    private func save(_ rules: [Pronunciation]) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Pronunciations.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Pronunciation.exportData(rules).write(to: url, options: .atomic)
+        } catch {
+            importResult = ImportResult(title: "Couldn't Export Pronunciations", message: error.localizedDescription)
+        }
     }
 
     private func speakPreview() {
@@ -178,10 +234,9 @@ private struct RuleOptions: View {
                     .disabled(!isEnabled)
                     .info("Use regex to match patterns of text.") {
                         Text("Regex (Regular Expression)").font(.headline)
-                        Text("Text is an ICU regular expression, and Speak As can use $1, $2… for the groups it captures.")
-                        Text("Leave Speak As empty to skip what matches, e.g. links:")
-                        Text(verbatim: #"(https?://|www\.)\S*\w"#)
-                            .font(.system(.body, design: .monospaced))
+                        Text(
+                            "Text is an ICU regular expression. Speak As can use $1, $2… for the groups it captures, or stay empty to skip what matches. Import › Examples… has some of both."
+                        )
                     }
                 Toggle("Phonetic (IPA)", isOn: rule.isPhonetic)
                     .disabled(!isEnabled)
@@ -237,7 +292,7 @@ private struct RuleOptions: View {
     }
 }
 
-private struct AppMenu: View {
+struct AppMenu: View {
     @Binding var bundleID: String?
 
     // LaunchServices lookups cost ~15 ms each, and every row's menu lists every app.

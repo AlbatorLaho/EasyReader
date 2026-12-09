@@ -45,7 +45,7 @@ struct Pronunciation: Identifiable, Hashable, Codable, Defaults.Serializable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         search = try container.decode(String.self, forKey: .search)
         replace = try container.decode(String.self, forKey: .replace)
         appDomain = try container.decodeIfPresent(String.self, forKey: .appDomain)
@@ -87,6 +87,52 @@ struct Pronunciation: Identifiable, Hashable, Codable, Defaults.Serializable {
         if isWordCharacter(at: range.location), isWordCharacter(at: range.location - 1) { return false }
         if isWordCharacter(at: range.upperBound - 1), isWordCharacter(at: range.upperBound) { return false }
         return true
+    }
+}
+
+/// Example rules that come with the app, for the user to import.
+struct PronunciationExample {
+    let name: String
+    let rule: Pronunciation
+
+    static var all: [PronunciationExample] {
+        [
+            PronunciationExample(
+                name: "Skips web links",
+                rule: Pronunciation(search: #"(https?://|www\.)\S*[\w/]"#, replace: "", isRegex: true)),
+            PronunciationExample(
+                name: "Reads web links as their domain",
+                rule: Pronunciation(
+                    search: #"(?:https?://(?:www\.)?|www\.)([\w-]+(?:\.[\w-]+)+)(?::\d+)?(?:[/?#]\S*[\w/]|/)?"#,
+                    replace: "$1", isRegex: true)),
+            PronunciationExample(
+                name: "Skips a lone ellipsis, or (…)",
+                rule: Pronunciation(search: #"^\s*[(\[]?(…|\.{3})[)\]]?\s*$"#, replace: "", isRegex: true)),
+            PronunciationExample(
+                name: "Skips a lone list bullet",
+                rule: Pronunciation(search: #"^\s*[•◦▪‣]\s*$"#, replace: "", isRegex: true)),
+            PronunciationExample(
+                name: "Skips references like [12]",
+                rule: Pronunciation(search: #"\[(\d+|[a-z]|note \d+|citation needed)\]"#, replace: "", isRegex: true)),
+            PronunciationExample(
+                name: "Skips emoji",
+                rule: Pronunciation(
+                    search:
+                        #"(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\x{FE0F})(?:[\x{1F3FB}-\x{1F3FF}\x{FE0F}]|\x{200D}(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\x{FE0F}?))*"#,
+                    replace: "", isRegex: true)),
+            PronunciationExample(
+                name: "Reads en dash number ranges with “to”",
+                rule: Pronunciation(search: #"(\d+)\s*–\s*(\d+)"#, replace: "$1 to $2", isRegex: true)),
+            PronunciationExample(
+                name: "Reads 101 as “one oh one”",
+                rule: Pronunciation(
+                    search: #"(?<![\d,.$€£¥+-])([1-9])0([1-9])(?![,.]?\d|\s*([%°]|(percent|dollars?|cents?|euros?|pounds?|yen|degrees?)\b))"#,
+                    replace: "$1 oh $2",
+                    isRegex: true)),
+            PronunciationExample(
+                name: "Reads v2.1 as “version 2.1”",
+                rule: Pronunciation(search: #"v(\d+(\.\d+)+)"#, replace: "version $1", isRegex: true)),
+        ]
     }
 }
 
@@ -186,7 +232,7 @@ struct SpokenText: Equatable {
     var hasPhonetics: Bool { segments.contains { $0.ipa != nil } }
 }
 
-// MARK: - VoiceOver import
+// MARK: - Import and export
 
 extension Pronunciation {
     /// VoiceOver Utility › Speech › Pronunciation; `nil` if its preferences can't be read.
@@ -231,6 +277,22 @@ extension Pronunciation {
                 enabled: flag(entry["SCREnabled"])
             )
         }
+    }
+
+    var withNewID: Pronunciation {
+        Pronunciation(
+            search: search, replace: replace, appDomain: appDomain, ignoreCase: ignoreCase, wholeWord: wholeWord,
+            isRegex: isRegex, isPhonetic: isPhonetic, enabled: enabled)
+    }
+
+    static func exportData(_ rules: [Pronunciation]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(rules)
+    }
+
+    static func imported(from data: Data) throws -> [Pronunciation] {
+        try JSONDecoder().decode([Pronunciation].self, from: data)
     }
 
     /// Same search (text, app, case, regex), whatever the replacement.
