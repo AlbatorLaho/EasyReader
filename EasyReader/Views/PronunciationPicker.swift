@@ -9,7 +9,8 @@ struct PronunciationPicker: View {
         var notes: [Pronunciation.ID: String] = [:]
         /// Rules the list already has: shown unchecked, with a warning.
         var listed: Set<Pronunciation.ID> = []
-        var checksNew = true
+        /// Rules that start unchecked for another reason.
+        var unchecked: Set<Pronunciation.ID> = []
         let perform: ([Pronunciation]) -> Void
     }
 
@@ -26,7 +27,7 @@ struct PronunciationPicker: View {
 
     init(_ request: Request) {
         self.request = request
-        _choices = State(initialValue: request.rules.map { Choice(rule: $0, isChosen: request.checksNew && !request.listed.contains($0.id)) })
+        _choices = State(initialValue: request.rules.map { Choice(rule: $0, isChosen: !request.listed.contains($0.id) && !request.unchecked.contains($0.id)) })
     }
 
     var body: some View {
