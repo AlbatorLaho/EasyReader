@@ -217,6 +217,71 @@ struct PronunciationTests {
         #expect(!gui.ignoreCase && gui.enabled)
     }
 
+    @Test(
+        arguments: [
+            ("See https://example.com/books?id=3 for more.", "See  for more."),
+            ("Visit www.example.org/ today.", "Visit  today."),
+            ("Open https://example.com/search?q=tea-time&page=2#top now.", "Open  now."),
+            ("Open it (https://example.com/search?q=tea#results).", "Open it ()."),
+            ("Read https://example.com/a-b/c.html, then rest.", "Read , then rest."),
+            ("…", ""),
+            ("[...]", ""),
+            ("Wait … then go.", "Wait … then go."),
+            ("• ", ""),
+            ("• First item.", "• First item."),
+            ("Rain is common.[12] It falls often.[citation needed]", "Rain is common. It falls often."),
+            ("What a great day 😀!", "What a great day !"),
+            ("© C. S. Lewis", "© C. S. Lewis"),
+            ("Read pages 12–15 first.", "Read pages 12 to 15 first."),
+            ("Biology 101 starts in room 205.", "Biology 1 oh 1 starts in room 2 oh 5."),
+            ("It costs 1,101 or 100 or 3.105 or 1050.", "It costs 1,101 or 100 or 3.105 or 1050."),
+            ("Up 101% to $101, €205, 101 dollars, 105 cents or 103°.", "Up 101% to $101, €205, 101 dollars, 105 cents or 103°."),
+            ("It fell to -105 and 208 percent.", "It fell to -105 and 208 percent."),
+            ("Get v2.1 today.", "Get version 2.1 today."),
+            ("The V8 engine is loud.", "The V8 engine is loud."),
+        ] as [(String, String)])
+    func exampleRules(text: String, spoken: String) {
+        #expect(SpokenText(text, applying: PronunciationExample.all.map(\.rule)).text == spoken)
+    }
+
+    @Test(
+        arguments: [
+            ("Open https://example.com/search?q=tea-time&page=2#top now.", "Open example.com now."),
+            ("Visit www.example.org/ today.", "Visit example.org today."),
+            ("See (https://www.shop.example.co.uk:8080/a-b/c.html).", "See (shop.example.co.uk)."),
+            ("Go to https://example.com.", "Go to example.com."),
+            ("Did you see https://example.com?", "Did you see example.com?"),
+        ] as [(String, String)])
+    func linkDomainExample(text: String, spoken: String) throws {
+        let rule = try #require(PronunciationExample.all.first { $0.rule.replace == "$1" }).rule
+        #expect(SpokenText(text, applying: [rule]).text == spoken)
+    }
+
+    @Test func withNewIDKeepsEverythingElse() {
+        let rule = Pronunciation(search: "GUI", replace: "gooey", appDomain: "com.example.app", isRegex: true)
+        let copy = rule.withNewID
+        #expect(copy.id != rule.id)
+        #expect(copy.matchesRule(of: rule) && copy.replace == rule.replace && copy.wholeWord == rule.wholeWord)
+    }
+
+    @Test func exportedRulesImportAgain() throws {
+        let rules = [
+            Pronunciation(search: "GUI", replace: "gooey", appDomain: "com.example.app", ignoreCase: false),
+            Pronunciation(search: #"(\d+)–(\d+)"#, replace: "$1 to $2", isRegex: true, enabled: false),
+        ]
+        #expect(try Pronunciation.imported(from: Pronunciation.exportData(rules)) == rules)
+    }
+
+    @Test func importsRulesWithoutIDs() throws {
+        let data = Data(#"[{"search": "GUI", "replace": "gooey"}]"#.utf8)
+        let rules = try Pronunciation.imported(from: data)
+        #expect(rules.map(\.search) == ["GUI"] && rules[0].ignoreCase && rules[0].enabled)
+    }
+
+    @Test func importRejectsOtherJSON() {
+        #expect(throws: DecodingError.self) { try Pronunciation.imported(from: Data(#"{"name": "C. S. Lewis"}"#.utf8)) }
+    }
+
     @Test func matchesRuleIgnoresIDAndReplacement() {
         let a = Pronunciation(search: "GUI", replace: "gooey")
         var b = Pronunciation(search: "GUI", replace: "goo-ee")

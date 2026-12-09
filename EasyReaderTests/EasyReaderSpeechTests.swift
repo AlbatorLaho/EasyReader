@@ -375,6 +375,15 @@ extension IntegrationTests {
             #expect(reader.pronunciations(with: nil) == [])
         }
 
+        @Test func readsOnPastUnitSpokenAsNothing() async throws {
+            Defaults[.pronunciations] = [Pronunciation(search: "^…$", replace: "", isRegex: true)]
+            let readable = MockReadable("Main one.\n…\nMain two.")
+            let stopped = recorder.expect(.stopped)
+            #expect(reader.start(reading: readable))
+            try await stopped.wait(timeout: 15)
+            #expect(readable.selectedTexts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } == ["Main one.", "…", "Main two."])
+        }
+
         @Test func pronunciationsFilteredByAppDomain() {
             let any = Pronunciation(search: "a", replace: "b", ignoreCase: true, enabled: true)
             let mine = Pronunciation(search: "c", replace: "d", appDomain: "com.example.mine", ignoreCase: true, enabled: true)
