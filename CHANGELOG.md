@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 - 2026-12-09
+
+- Fit the pronunciations table's columns to their content
+- Add play buttons to hear a pronunciation's text before and after
+- Select and remove several pronunciations at once
+- Revise the pronunciation examples and check them by default
+
 ## 1.1.0 - 2026-12-08
 
 - Keep the Mac awake while reading
