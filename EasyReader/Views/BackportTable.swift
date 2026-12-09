@@ -53,6 +53,7 @@ struct BackportTable<Row: Identifiable>: NSViewRepresentable {
         tableView.allowsEmptySelection = true
         tableView.allowsMultipleSelection = allowsMultipleSelection
         tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        tableView.idealWidths = columns.map { $0.idealWidth ?? $0.minWidth }
         for (index, column) in columns.enumerated() {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("\(index)"))
             tableColumn.title = column.title
@@ -60,6 +61,8 @@ struct BackportTable<Row: Identifiable>: NSViewRepresentable {
             if let maxWidth = column.maxWidth { tableColumn.maxWidth = maxWidth }
             if let width = column.idealWidth ?? column.minWidth { tableColumn.width = width }
             tableColumn.resizingMask = column.minWidth != nil && column.minWidth == column.maxWidth ? [] : [.autoresizingMask, .userResizingMask]
+            // A fitted column leaves spare width to the others.
+            if column.fittingKey != nil { tableColumn.resizingMask = .userResizingMask }
             if column.areInIncreasingOrder != nil {
                 tableColumn.sortDescriptorPrototype = NSSortDescriptor(key: "\(index)", ascending: true)
             }
@@ -99,7 +102,40 @@ struct BackportTable<Row: Identifiable>: NSViewRepresentable {
         }
 
         func attach(to tableView: NSTableView) {
+            fitColumns(of: tableView)
             syncSelection(of: tableView)
+        }
+
+        // MARK: Fitted columns
+
+        private var fittedWidths: [Int: [String: CGFloat]] = [:]
+
+        private func fitColumns(of tableView: NSTableView) {
+            var changed = false
+            for (index, column) in parent.columns.enumerated() {
+                guard let key = column.fittingKey, tableView.tableColumns.indices.contains(index) else { continue }
+                var width = column.minWidth ?? 0
+                for row in parent.rows {
+                    let key = key(row)
+                    let fitted = fittedWidths[index]?[key] ?? measuredWidth(column: index, row: row)
+                    fittedWidths[index, default: [:]][key] = fitted
+                    width = max(width, fitted)
+                }
+                if let cap = column.fittingCap { width = min(width, cap) }
+                let tableColumn = tableView.tableColumns[index]
+                guard tableColumn.minWidth != width else { continue }
+                let wasAtMinimum = tableColumn.width <= tableColumn.minWidth
+                tableColumn.minWidth = width
+                if wasAtMinimum || tableColumn.width < width { tableColumn.width = width }
+                (tableView as? BackportTableView)?.idealWidths[index] = width
+                changed = true
+            }
+            if changed, tableView.bounds.width > 0 { tableView.sizeToFit() }
+        }
+
+        private func measuredWidth(column: Int, row: Row) -> CGFloat {
+            let host = NSHostingView(rootView: parent.columns[column].fittingContent(.constant(row)))
+            return ceil(host.fittingSize.width) + HostingCell.inset * 2
         }
 
         func update(_ parent: BackportTable, tableView: NSTableView) {
@@ -119,6 +155,7 @@ struct BackportTable<Row: Identifiable>: NSViewRepresentable {
                 }
             }
             shownRows = parent.rows
+            fitColumns(of: tableView)
             if let sort = tableView.sortDescriptors.first, !isSorted(parent.rows, by: sort) {
                 tableView.sortDescriptors = []
             }
@@ -240,6 +277,10 @@ struct BackportTableColumn<Row> {
     let title: String
     let content: (Binding<Row>) -> AnyView
     let areInIncreasingOrder: ((Row, Row) -> Bool)?
+    /// The content at its natural width.
+    fileprivate let fittingContent: (Binding<Row>) -> AnyView
+    fileprivate(set) var fittingKey: ((Row) -> String)?
+    fileprivate(set) var fittingCap: CGFloat?
     fileprivate(set) var minWidth: CGFloat?
     fileprivate(set) var idealWidth: CGFloat?
     fileprivate(set) var maxWidth: CGFloat?
@@ -269,7 +310,9 @@ struct BackportTableColumn<Row> {
     ) {
         self.title = title
         self.areInIncreasingOrder = areInIncreasingOrder
-        self.content = { AnyView(content($0).frame(maxWidth: .infinity, alignment: .leading)) }
+        fittingContent = { AnyView(content($0)) }
+        // Minimum 0: a hosting view narrower than its content centers it.
+        self.content = { AnyView(content($0).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)) }
     }
 
     func width(_ width: CGFloat) -> Self {
@@ -281,6 +324,14 @@ struct BackportTableColumn<Row> {
         column.minWidth = min
         column.idealWidth = ideal
         column.maxWidth = max
+        return column
+    }
+
+    /// Never narrower than its widest row, up to `cap` (the user can drag it wider); rows with the same key are measured once.
+    func width(min: CGFloat? = nil, cap: CGFloat? = nil, fitting key: @escaping (Row) -> String) -> Self {
+        var column = width(min: min)
+        column.fittingKey = key
+        column.fittingCap = cap
         return column
     }
 }
@@ -297,6 +348,28 @@ enum BackportTableColumnBuilder<Row> {
 /// A click on a text field in an unselected row only selects the row, like a standard table.
 final class BackportTableView: NSTableView {
     private var refusedClick: TimeInterval?
+    /// Applied once the table has its real width: columns laid out at zero width all end near their minimums.
+    var idealWidths: [CGFloat?] = []
+    private var appliedIdealWidths = false
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        applyIdealWidths()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applyIdealWidths()
+    }
+
+    private func applyIdealWidths() {
+        guard !appliedIdealWidths, window != nil, bounds.width > 0 else { return }
+        appliedIdealWidths = true
+        for (column, width) in zip(tableColumns, idealWidths) {
+            if let width { column.width = width }
+        }
+        sizeToFit()
+    }
 
     override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
         // SwiftUI asks without an event.
@@ -329,6 +402,7 @@ final class BackportTableView: NSTableView {
 }
 
 private final class HostingCell: NSTableCellView {
+    static let inset: CGFloat = 2
     let host = NSHostingView(rootView: AnyView(EmptyView()))
 
     init(identifier: NSUserInterfaceItemIdentifier) {
@@ -337,8 +411,8 @@ private final class HostingCell: NSTableCellView {
         host.translatesAutoresizingMaskIntoConstraints = false
         addSubview(host)
         NSLayoutConstraint.activate([
-            host.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            host.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            host.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.inset),
+            host.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.inset),
             host.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }

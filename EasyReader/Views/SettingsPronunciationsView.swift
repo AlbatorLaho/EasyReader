@@ -33,7 +33,7 @@ struct SettingsPronunciationsView: View {
                                 }
                             }
                         }
-                        .width(min: 100, ideal: 200)
+                        .width(min: 100, ideal: 280)
                         BackportTableColumn("Speak As", value: \.replace) { $rule in
                             HStack(spacing: 4) {
                                 TextField(rule.isPhonetic ? "IPA" : "Replacement", text: $rule.replace).textFieldStyle(.plain)
@@ -50,7 +50,7 @@ struct SettingsPronunciationsView: View {
                         BackportTableColumn("App", value: { $0.appDomain.map(AppMenu.name(of:)) ?? "" }) { $rule in
                             AppMenu(bundleID: $rule.appDomain)
                         }
-                        .width(min: 90, ideal: 140)
+                        .width(min: 80, cap: 120) { $0.appDomain.map(AppMenu.name(of:)) ?? "" }
                     }
                     .onMove { pronunciations.move(fromOffsets: $0, toOffset: $1) }
                     .frame(minHeight: 150)
