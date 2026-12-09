@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 - 2026-12-08
+
+- Keep the Mac awake while reading
+- Add pronunciation examples, import and export
+- Read web list bullets with their item
+- Keep web sentences whole around page numbers
+- Skip page numbers and footnote markers web pages only draw
+- Fix web selections taking in the next word
+- Keep reading when a web page clears the selection
+- Keep URLs and initials in one sentence
+
 ## 1.0.3 - 2026-12-02
 
 - Find articles on Chromium pages without checking every element
