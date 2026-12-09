@@ -4,7 +4,8 @@ import SwiftUI
 /// SwiftUI `Table` look-alike over `NSTableView` (`Table` needs macOS 12), so moving to `Table` later is mostly a rename.
 struct BackportTable<Row: Identifiable>: NSViewRepresentable {
     @Binding var rows: [Row]
-    @Binding var selection: Row.ID?
+    @Binding var selection: Set<Row.ID>
+    private let allowsMultipleSelection: Bool
     let columns: [BackportTableColumn<Row>]
     var rowHeight: CGFloat = 24
     private var onMove: ((IndexSet, Int) -> Void)?
@@ -15,7 +16,19 @@ struct BackportTable<Row: Identifiable>: NSViewRepresentable {
         @BackportTableColumnBuilder<Row> columns: () -> [BackportTableColumn<Row>]
     ) {
         _rows = rows
+        _selection = Binding(get: { selection.wrappedValue.map { [$0] } ?? [] }, set: { selection.wrappedValue = $0.first })
+        allowsMultipleSelection = false
+        self.columns = columns()
+    }
+
+    init(
+        _ rows: Binding<[Row]>,
+        selection: Binding<Set<Row.ID>>,
+        @BackportTableColumnBuilder<Row> columns: () -> [BackportTableColumn<Row>]
+    ) {
+        _rows = rows
         _selection = selection
+        allowsMultipleSelection = true
         self.columns = columns()
     }
 
@@ -38,7 +51,7 @@ struct BackportTable<Row: Identifiable>: NSViewRepresentable {
         tableView.rowHeight = rowHeight
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.allowsEmptySelection = true
-        tableView.allowsMultipleSelection = false
+        tableView.allowsMultipleSelection = allowsMultipleSelection
         tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         for (index, column) in columns.enumerated() {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("\(index)"))
@@ -179,15 +192,11 @@ struct BackportTable<Row: Identifiable>: NSViewRepresentable {
         }
 
         private func syncSelection(of tableView: NSTableView) {
-            let target = parent.selection.flatMap { ids.firstIndex(of: $0) } ?? -1
-            guard tableView.selectedRow != target else { return }
+            let target = IndexSet(ids.indices.filter { parent.selection.contains(ids[$0]) })
+            guard tableView.selectedRowIndexes != target else { return }
             isSyncingSelection = true
-            if target >= 0 {
-                tableView.selectRowIndexes(IndexSet(integer: target), byExtendingSelection: false)
-                tableView.scrollRowToVisible(target)
-            } else {
-                tableView.deselectAll(nil)
-            }
+            tableView.selectRowIndexes(target, byExtendingSelection: false)
+            if let last = target.last { tableView.scrollRowToVisible(last) }
             isSyncingSelection = false
         }
 
@@ -221,9 +230,8 @@ struct BackportTable<Row: Identifiable>: NSViewRepresentable {
 
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !isSyncingSelection, let tableView = notification.object as? NSTableView else { return }
-            let row = tableView.selectedRow
-            let id = ids.indices.contains(row) ? ids[row] : nil
-            if parent.selection != id { parent.selection = id }
+            let selected = Set(tableView.selectedRowIndexes.filter(ids.indices.contains).map { ids[$0] })
+            if parent.selection != selected { parent.selection = selected }
         }
     }
 }
@@ -303,9 +311,18 @@ final class BackportTableView: NSTableView {
         // SwiftUI checks every row's field on each update, so only the one under the click counts.
         guard view.bounds.contains(view.convert(click.locationInWindow, from: nil)) else { return true }
         let row = row(for: view)
-        guard row >= 0, !isRowSelected(row) else { return true }
+        guard row >= 0 else { return true }
+        // ⌘ and ⇧ clicks change the selection even on a selected row.
+        let extends = allowsMultipleSelection && !click.modifierFlags.isDisjoint(with: [.command, .shift])
+        guard extends || !isRowSelected(row) else { return true }
         refusedClick = click.timestamp
-        selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        if extends, click.modifierFlags.contains(.shift), selectedRow >= 0 {
+            selectRowIndexes(IndexSet(integersIn: min(selectedRow, row)...max(selectedRow, row)), byExtendingSelection: true)
+        } else if extends, isRowSelected(row) {
+            deselectRow(row)
+        } else {
+            selectRowIndexes(IndexSet(integer: row), byExtendingSelection: extends)
+        }
         window?.makeFirstResponder(self)
         return false
     }

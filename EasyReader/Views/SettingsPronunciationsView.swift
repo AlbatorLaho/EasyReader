@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 struct SettingsPronunciationsView: View {
     @Default(.pronunciations) private var pronunciations
-    @State private var selection: Pronunciation.ID?
+    @State private var selection: Set<Pronunciation.ID> = []
     @State private var previewText = "In room 204 we use LaTeX v2.09 for pages 3–5."
     @State private var importResult: ImportResult?
     @State private var picker: PronunciationPicker.Request?
@@ -41,8 +41,8 @@ struct SettingsPronunciationsView: View {
                         Button(action: add) { Image(systemName: "plus").frame(width: 14) }
                             .help("Add a pronunciation")
                         Button(action: removeSelected) { Image(systemName: "minus").frame(width: 14) }
-                            .disabled(selection == nil)
-                            .help("Remove the selected pronunciation")
+                            .disabled(selection.isEmpty)
+                            .help("Remove the selected pronunciations")
                         Spacer()
                         Menu("Import") {
                             Button("Examples…", action: importExamples)
@@ -65,7 +65,7 @@ struct SettingsPronunciationsView: View {
 
             GroupBox {
                 // Always shown so selecting doesn't shift the layout.
-                RuleOptions(rule: binding(for: selection))
+                RuleOptions(rule: binding(for: selectedID))
             } label: {
                 Label("Options", systemImage: "slider.horizontal.3")
             }
@@ -93,7 +93,7 @@ struct SettingsPronunciationsView: View {
                             "\(pronunciations.count == 1 ? "The pronunciation is" : "All \(pronunciations.count) pronunciations are") deleted. This can't be undone.",
                         button: "Delete All Pronunciations",
                         action: {
-                            selection = nil
+                            selection = []
                             Defaults.reset(.pronunciations)
                         }),
                     isEnabled: !pronunciations.isEmpty)
@@ -101,8 +101,11 @@ struct SettingsPronunciationsView: View {
         }
     }
 
+    /// The one selected rule; nil while several are.
+    private var selectedID: Pronunciation.ID? { selection.count == 1 ? selection.first : nil }
+
     private var previewRules: [Pronunciation] {
-        let domain = binding(for: selection)?.wrappedValue.appDomain
+        let domain = binding(for: selectedID)?.wrappedValue.appDomain
         return pronunciations.filter { $0.enabled && ($0.appDomain == nil || $0.appDomain == domain) }
     }
 
@@ -111,7 +114,7 @@ struct SettingsPronunciationsView: View {
     }
 
     private var previewTitle: String {
-        guard let domain = binding(for: selection)?.wrappedValue.appDomain else { return "Preview" }
+        guard let domain = binding(for: selectedID)?.wrappedValue.appDomain else { return "Preview" }
         return "Preview in \(AppMenu.name(of: domain))"
     }
 
@@ -129,13 +132,13 @@ struct SettingsPronunciationsView: View {
     private func add() {
         let rule = Pronunciation(search: "", replace: "")
         pronunciations.append(rule)
-        selection = rule.id
+        selection = [rule.id]
     }
 
     private func removeSelected() {
-        guard let selection, let index = pronunciations.firstIndex(where: { $0.id == selection }) else { return }
-        pronunciations.remove(at: index)
-        self.selection = pronunciations.isEmpty ? nil : pronunciations[min(index, pronunciations.count - 1)].id
+        guard let index = pronunciations.firstIndex(where: { selection.contains($0.id) }) else { return }
+        pronunciations.removeAll { selection.contains($0.id) }
+        selection = pronunciations.isEmpty ? [] : [pronunciations[min(index, pronunciations.count - 1)].id]
     }
 
     private func importExamples() {
@@ -182,7 +185,7 @@ struct SettingsPronunciationsView: View {
 
     private func add(_ rules: [Pronunciation]) {
         pronunciations.append(contentsOf: rules)
-        selection = rules.last?.id
+        selection = Set(rules.map(\.id))
     }
 
     private func export() {
@@ -261,7 +264,7 @@ private struct RuleOptions: View {
             // One line in every state, so the box keeps its height.
             Group {
                 if !isEnabled {
-                    Text("Select a pronunciation to change its options.")
+                    Text("Select one pronunciation to change its options.")
                         .foregroundColor(.secondary)
                 } else if let error = regexError(rule.wrappedValue) {
                     Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(error)")
