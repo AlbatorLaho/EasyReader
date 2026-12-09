@@ -691,7 +691,21 @@ final class WebAreaReadableElement: ReadableElement {
             else { break }
             block = Selection(previous.lowerBound..<block.upperBound)
         }
+        // A marker before a paragraph in its list item is a paragraph too.
+        if isListMarkerOnly(block), let next = paragraph(containing: block.upperBound), next.upperBound > block.upperBound {
+            block = Selection(block.lowerBound..<next.upperBound)
+        } else if block.lowerBound > 0, let text = fullText, let marker = leaves(for: text)?.leaf(containing: block.lowerBound - 1),
+            marker.range.lowerBound < block.lowerBound, isListMarker(marker.element),
+            let previous = paragraph(containing: marker.range.lowerBound), isListMarkerOnly(previous)
+        {
+            block = Selection(previous.lowerBound..<block.upperBound)
+        }
         return block
+    }
+
+    private func isListMarkerOnly(_ block: Selection) -> Bool {
+        guard let text = fullText, let parts = leafParts(in: block, text: text), !parts.isEmpty else { return false }
+        return parts.allSatisfy { isListMarker($0.leaf.element) }
     }
 
     /// A generated leaf touching `offset`, between leaves of one parent.
