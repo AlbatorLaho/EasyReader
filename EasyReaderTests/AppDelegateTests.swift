@@ -244,6 +244,25 @@ extension IntegrationTests {
             #expect(button.image?.name() == "MenuBarIconPaused")
         }
 
+        @Test func macStaysAwakeOnlyWhileReading() async throws {
+            let app = await launch()
+            let reader = try #require(app.easyReader)
+            func keepsDisplayAwake() -> Bool? { app.sleepBlocker.options?.contains(.idleDisplaySleepDisabled) }
+            _ = try await startReading(reader)
+            app.easyReader(reader, didChangeState: reader.state)
+            #expect(app.sleepBlocker.options?.contains(.idleSystemSleepDisabled) == true)
+            #expect(keepsDisplayAwake() == true)
+            Defaults[.keepDisplayAwake] = false
+            try await waitUntil(timeout: 2, "display may sleep") { keepsDisplayAwake() == false }
+            Defaults[.keepDisplayAwake] = true
+            try await waitUntil(timeout: 2, "display kept awake") { keepsDisplayAwake() == true }
+            let paused = recorder.expect(.paused)
+            #expect(reader.pause())
+            try await paused.wait(timeout: 10)
+            app.easyReader(reader, didChangeState: reader.state)
+            #expect(app.sleepBlocker.options == nil)
+        }
+
         @Test func speechSettingChangeRestartsReading() async throws {
             let app = await launch()
             _ = try await startReading(app.easyReader)
