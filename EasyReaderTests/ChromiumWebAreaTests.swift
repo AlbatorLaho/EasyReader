@@ -144,6 +144,14 @@ extension IntegrationTests {
             #expect(string(before, in: text) == "Before the page number.")
         }
 
+        @Test(arguments: ["• Item", "paragraph one"])
+        func bulletJoinsParagraphInItem(part: String) async throws {
+            let readable = try await readable()
+            let text = try #require(readable.fullText)
+            let block = try #require(readable.textBlock(containing: try Selection(of: part, in: text).lowerBound))
+            #expect(string(block, in: text) == "• Item paragraph one.")
+        }
+
         /// List items (with their bullet) and table rows are blocks of their own, also inline ones (Chromium makes each cell a paragraph).
         @Test(arguments: [("First item", "Second item"), ("Bulleted one", "Bulleted two"), ("Row one", "Row two")] as [(String, String)])
         func itemsAreBlocks(item: String, next: String) async throws {

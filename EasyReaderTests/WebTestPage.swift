@@ -38,6 +38,7 @@ enum WebTestPage {
         <nav aria-label="Pages"><a href="https://example.com">Previous page</a> <a href="https://example.com">Next page</a></nav>
         <div id="guarded"><p>Guarded first paragraph.</p><p>Guarded second paragraph.</p></div>
         <p>Before the page number.</p><span class="page-number" data-page="42"></span><p>After the page number.</p>
+        <ul><li><p>Item paragraph one.</p></li><li><p>Item paragraph two.</p></li></ul>
         <p>This sentence runs on <span class="page-number" data-page="43"></span>past a page number. It ends here.</p>
         <p id="noted">Noted first sentence.<a href="https://example.com"><sup class="note" data-value="3"></sup></a> Noted second sentence. Noted third sentence.<a href="https://example.com"><sup class="note" data-value="4"></sup></a></p>
         <p id="snapping">Snapping first sentence. Snapping second sentence.</p>
