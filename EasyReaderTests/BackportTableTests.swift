@@ -16,6 +16,7 @@ extension IntegrationTests {
         final class Model: ObservableObject {
             @Published var rows: [Item]
             @Published var selection: Item.ID?
+            @Published var selected: Set<Item.ID> = []
 
             init(_ names: [String]) {
                 rows = names.map { Item(name: $0) }
@@ -40,6 +41,18 @@ extension IntegrationTests {
             }
         }
 
+        struct MultipleHarness: View {
+            @ObservedObject var model: Model
+
+            var body: some View {
+                BackportTable($model.rows, selection: $model.selected) {
+                    BackportTableColumn("Name", value: \.name) { $item in
+                        TextField("Name", text: $item.name)
+                    }
+                }
+            }
+        }
+
         private let model = Model(["Alpha", "Beta", "Gamma"])
         private let window: NSWindow
         private let tableView: NSTableView
@@ -55,10 +68,13 @@ extension IntegrationTests {
             return try #require(firstSubview(NSTextField.self, in: cell))
         }
 
-        private func mouseEvent(_ type: NSEvent.EventType, at windowLocation: NSPoint, timestamp: TimeInterval) -> NSEvent? {
+        private func mouseEvent(
+            _ type: NSEvent.EventType, at windowLocation: NSPoint, timestamp: TimeInterval, modifiers: NSEvent.ModifierFlags = [],
+            in window: NSWindow? = nil
+        ) -> NSEvent? {
             NSEvent.mouseEvent(
-                with: type, location: windowLocation, modifierFlags: [], timestamp: timestamp,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                with: type, location: windowLocation, modifierFlags: modifiers, timestamp: timestamp,
+                windowNumber: (window ?? self.window).windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
             )
         }
 
@@ -212,6 +228,36 @@ extension IntegrationTests {
             #expect(tableView.selectedRow == 2)
             // Still refused for the rest of that click, though the row is now selected.
             #expect(!table.allowsFirstResponder(fields[2], during: onField))
+        }
+
+        @Test func multipleSelectionSyncsAndFollowsModifierClicks() async throws {
+            let window = makeTestWindow(
+                NSHostingView(rootView: MultipleHarness(model: model)), frame: NSRect(x: 200, y: 200, width: 320, height: 200))
+            await settle()
+            let table = try #require(firstSubview(NSTableView.self, in: window.contentView) as? BackportTableView)
+            model.selected = [model.rows[0].id, model.rows[2].id]
+            await settle()
+            #expect(table.selectedRowIndexes == IndexSet([0, 2]))
+
+            table.selectRowIndexes(IndexSet([1]), byExtendingSelection: false)
+            await settle()
+            #expect(model.selected == [model.rows[1].id])
+
+            func clickField(row: Int, _ modifiers: NSEvent.ModifierFlags, timestamp: TimeInterval) throws {
+                let cell = try #require(table.view(atColumn: 0, row: row, makeIfNecessary: true))
+                let field = try #require(firstSubview(NSTextField.self, in: cell))
+                let center = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+                let event = try #require(mouseEvent(.leftMouseDown, at: center, timestamp: timestamp, modifiers: modifiers, in: window))
+                #expect(!table.allowsFirstResponder(field, during: event))
+            }
+            try clickField(row: 2, .command, timestamp: 1)
+            #expect(table.selectedRowIndexes == IndexSet([1, 2]))
+            try clickField(row: 2, .command, timestamp: 2)
+            #expect(table.selectedRowIndexes == IndexSet([1]))
+            try clickField(row: 0, .shift, timestamp: 3)
+            #expect(table.selectedRowIndexes == IndexSet([0, 1]))
+            await settle()
+            #expect(model.selected == Set(model.rows[0...1].map(\.id)))
         }
 
         /// Other controls respond to the first click, without selecting their row.
