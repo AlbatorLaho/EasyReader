@@ -60,6 +60,7 @@ extension Defaults.Keys {
     static let scrollPadding = Key<Int>("ScrollPadding", default: 16, suite: .app)
     static let scrollDuration = Key<Double>("ScrollDuration", default: 0.3, suite: .app)
     static let cleanUpPDFText = Key<Bool>("CleanUpPDFText", default: true, suite: .app)
+    static let keepDisplayAwake = Key<Bool>("KeepDisplayAwake", default: true, suite: .app)
     static let readSelectedTextFallback = Key<Bool>("ReadSelectedTextFallback", default: false, suite: .app)
     static let readerOpensNewWindows = Key<Bool>("ReaderOpensNewWindows", default: true, suite: .app)
     static let readerAlwaysLight = Key<Bool>("ReaderAlwaysLight", default: false, suite: .app)
@@ -74,6 +75,7 @@ extension Defaults.Keys {
     static let readingTab: [Defaults.Keys] = [
         .speechVoice, .speechVolume, .speechRate, .speechPitch, .selectionUnit, .speechStopBoundary, .resumeUnit, .pauseBetweenUnits,
         .repeatingSkipInterval, .scrollSelectionIntoView, .scrollPadding, .scrollDuration, .cleanUpPDFText,
+        .keepDisplayAwake,
     ]
 }
 

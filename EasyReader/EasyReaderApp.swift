@@ -145,6 +145,7 @@ final class SettingsOpener: NSObject {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var easyReader: EasyReader!
     var nowPlayingManager: NowPlayingManager!
+    let sleepBlocker = SleepBlocker()
     private(set) var statusItem: NSStatusItem?
     let statusMenu = NSMenu()
     private let dockMenu = NSMenu()
@@ -245,6 +246,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             },
             Task { [weak self] in
+                for await _ in Defaults.updates(.keepDisplayAwake, initial: false) {
+                    self?.updateSleepBlocker()
+                }
+            },
+            Task { [weak self] in
                 for await value in Defaults.updates(.playWhenFinished, initial: false) {
                     guard let self else { return }
                     Log.settings.debug("play when finished: \(value)")
@@ -262,6 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsLoops = []
         KeyboardShortcuts.removeAllHandlers()
         nowPlayingManager.isEnabled = false
+        sleepBlocker.update(reading: false, keepDisplayAwake: false)
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
         statusItem = nil
     }
@@ -408,6 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension AppDelegate: EasyReader.Delegate {
     func easyReader(_ reader: EasyReader, didChangeState state: EasyReader.State) {
+        updateSleepBlocker()
         updateNowPlaying()
         statusMenu.update()
         updateStatusItemImage()
@@ -418,6 +426,10 @@ extension AppDelegate: EasyReader.Delegate {
     func easyReaderDidStartUtterance(_ reader: EasyReader) {
         updateNowPlaying()
         ReaderWindow.updateToolbars()
+    }
+
+    func updateSleepBlocker() {
+        sleepBlocker.update(reading: easyReader.state == .reading, keepDisplayAwake: Defaults[.keepDisplayAwake])
     }
 
     private func updateNowPlaying() {

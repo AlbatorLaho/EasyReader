@@ -15,6 +15,7 @@ struct SettingsReadingView: View {
     @Default(.scrollPadding) private var scrollPadding
     @Default(.scrollDuration) private var scrollDuration
     @Default(.cleanUpPDFText) private var cleanUpPDFText
+    @Default(.keepDisplayAwake) private var keepDisplayAwake
 
     private var unit: String { selectionUnit == .paragraph ? "paragraph" : "sentence" }
 
@@ -155,6 +156,13 @@ struct SettingsReadingView: View {
                             "These are guesses and can now and then skip real text. If something seems missing, turn this off. Selecting text inside a footnote reads it either way.",
                             "Some cleanup always happens: lines are joined into sentences across line, column and page breaks, words split by a hyphen at a line end are read whole, and headings are read on their own.",
                             "A change applies the next time you start reading."
+                        )
+
+                    Toggle("Keep the display awake while reading", isOn: $keepDisplayAwake)
+                        .info(
+                            "Keeps the display from sleeping while EasyReader reads.",
+                            "Reading stops if the screen locks, since apps can't be read while it's locked. When reading is paused or stopped, the display sleeps as usual.",
+                            "The Mac itself always stays awake while reading."
                         )
                 }
             } label: {
