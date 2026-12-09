@@ -22,13 +22,31 @@ struct SettingsPronunciationsView: View {
                         }
                         .width(32)
                         BackportTableColumn("Text", value: \.search) { $rule in
-                            TextField("Text", text: $rule.search).textFieldStyle(.plain)
+                            HStack(spacing: 4) {
+                                TextField("Text", text: $rule.search).textFieldStyle(.plain)
+                                if !rule.isRegex {
+                                    PlayButton(help: "Speak this text as it sounds without the pronunciation") {
+                                        Self.speak(SpokenText(rule.search, applying: []))
+                                    }
+                                    .controlSize(.small)
+                                    .disabled(rule.search.isEmpty)
+                                }
+                            }
                         }
-                        .width(min: 80, ideal: 200)
+                        .width(min: 100, ideal: 200)
                         BackportTableColumn("Speak As", value: \.replace) { $rule in
-                            TextField(rule.isPhonetic ? "IPA" : "Replacement", text: $rule.replace).textFieldStyle(.plain)
+                            HStack(spacing: 4) {
+                                TextField(rule.isPhonetic ? "IPA" : "Replacement", text: $rule.replace).textFieldStyle(.plain)
+                                if !rule.isRegex {
+                                    PlayButton(help: "Speak this text with the pronunciation") {
+                                        Self.speak(SpokenText(rule.search, applying: [rule]))
+                                    }
+                                    .controlSize(.small)
+                                    .disabled(rule.search.isEmpty)
+                                }
+                            }
                         }
-                        .width(min: 80, ideal: 200)
+                        .width(min: 100, ideal: 200)
                         BackportTableColumn("App", value: { $0.appDomain.map(AppMenu.name(of:)) ?? "" }) { $rule in
                             AppMenu(bundleID: $rule.appDomain)
                         }
@@ -74,8 +92,7 @@ struct SettingsPronunciationsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         TextField("Sample text", text: $previewText)
-                        Button(action: speakPreview) { Image(systemName: "play.fill") }
-                            .help("Speak the preview with the current voice settings")
+                        PlayButton(help: "Speak the preview with the current voice settings", action: speakPreview)
                     }
                     Text(previewSpoken.text.isEmpty ? " " : previewSpoken.text)
                         .foregroundColor(.secondary)
@@ -207,16 +224,28 @@ struct SettingsPronunciationsView: View {
     }
 
     private func speakPreview() {
-        let spoken = previewSpoken
-        let utterance = AVSpeechUtterance(spoken)
-        Self.previewSynthesizer.stopSpeaking(at: .immediate)
-        Self.previewSynthesizer.speak(utterance)
+        Self.speak(previewSpoken)
+    }
+
+    private static func speak(_ spoken: SpokenText) {
+        previewSynthesizer.stopSpeaking(at: .immediate)
+        previewSynthesizer.speak(AVSpeechUtterance(spoken))
     }
 
     private struct ImportResult: Identifiable {
         let id = UUID()
         let title: String
         let message: String?
+    }
+}
+
+private struct PlayButton: View {
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Image(systemName: "play.fill") }
+            .help(help)
     }
 }
 
