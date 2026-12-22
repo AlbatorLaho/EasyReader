@@ -88,7 +88,7 @@ struct SettingsGeneralView: View {
                             "What the play key (and the play/pause shortcut) reads once reading reaches the end.",
                             "Does nothing: the media keys go back to other apps (Music…).",
                             "Otherwise EasyReader stays in Now Playing, paused at the end, until another app plays, you stop reading, or the text's window closes. Play then:",
-                            "• Rereads same text: what it just finished, from the start, whatever you've selected or switched to since.\n• Reads from same app: if that app is in front, your new selection there, or the same text from the start. If another app is in front, it beeps instead of guessing.\n• Reads from any app: same as Start, in whatever app is in front."
+                            "• Rereads same text: what it just finished, from the start and at the same speed, whatever you've selected or switched to since.\n• Reads from same app: if that app is in front, your new selection there, or the same text from the start. If another app is in front, it beeps instead of guessing.\n• Reads from any app: same as Start, in whatever app is in front."
                         )
                         .disabled(!nowPlayingCenterIntegration)
                     } label: {

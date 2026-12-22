@@ -15,6 +15,7 @@ final class EasyReader: NSObject {
             if state == .stopped {
                 hasFinished = reachedEnd
                 reachedEnd = false
+                if !hasFinished || Defaults[.playWhenFinished] != .sameText { temporaryRate = nil }
                 endRepeatingSkip()
                 readable?.endReading()
             }
@@ -30,7 +31,7 @@ final class EasyReader: NSObject {
     var textSelector: TextSelector? {
         didSet { forwardCache = nil }
     }
-    /// From the rate shortcuts and Now Playing; nil = the Speed setting.
+    /// From the rate shortcuts and Now Playing, until reading stops; nil = the Speed setting.
     var temporaryRate: Float?
     var rate: Float { temporaryRate ?? Defaults[.speechRate] }
     var readable: Readable? {
@@ -62,6 +63,7 @@ final class EasyReader: NSObject {
     private(set) var hasFinished = false {
         didSet {
             guard !hasFinished, oldValue, state == .stopped else { return }
+            if Defaults[.playWhenFinished] == .sameText { temporaryRate = nil }
             delegate?.easyReader(self, didChangeState: state)
         }
     }
@@ -525,6 +527,7 @@ extension EasyReader {
         }
         Log.reader.debug("start reading \(type(of: readable)) in \(readable.appDomain ?? "unknown app")")
         if state == .paused { state = .stopped }
+        if state == .reading { temporaryRate = nil }
         self.readable = readable
         return play(from: .selection)
     }

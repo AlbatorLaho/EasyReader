@@ -196,6 +196,37 @@ extension IntegrationTests {
             #expect(readable.selectedUnit == "One.")
         }
 
+        @Test(arguments: [NowPlayingManager.PlayWhenFinished.off, .sameText, .sameApp, .anyText])
+        func temporaryRateAfterFinishing(setting: NowPlayingManager.PlayWhenFinished) async throws {
+            Defaults[.playWhenFinished] = setting
+            let recorder = StateRecorder()
+            let rate: Float = 0.9
+            reader.changeRate(to: rate)
+            try await finish(MockReadable("One. Two."), recorder: recorder)
+            #expect(reader.temporaryRate == (setting == .sameText ? rate : nil))
+        }
+
+        @Test func rereadingKeepsTemporaryRateUntilStoppedOrOtherText() async throws {
+            Defaults[.playWhenFinished] = .sameText
+            let recorder = StateRecorder()
+            let rate: Float = 0.9
+            reader.changeRate(to: rate)
+            try await finish(MockReadable("One. Two."), recorder: recorder)
+            let finishedAgain = recorder.expect(.stopped)
+            #expect(manager.perform(.play) == .success)
+            #expect(reader.currentUtterance?.rate == rate)
+            try await finishedAgain.wait(timeout: 15)
+            #expect(reader.temporaryRate == rate)
+            #expect(reader.start(reading: MockReadable(longText)))
+            #expect(reader.currentUtterance?.rate == Defaults[.speechRate], "other text")
+            reader.stop()
+
+            reader.changeRate(to: rate)
+            try await finish(MockReadable("One. Two."), recorder: recorder)
+            #expect(reader.stop())
+            #expect(reader.temporaryRate == nil, "stopped after finishing")
+        }
+
         /// With "same app", play after finishing does nothing while another app is in front.
         @Test func playAfterFinishingNeedsSameAppInFront() async throws {
             Defaults[.playWhenFinished] = .sameApp

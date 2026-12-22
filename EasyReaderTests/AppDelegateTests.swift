@@ -299,6 +299,25 @@ extension IntegrationTests {
             #expect(reader.currentUtterance?.rate == 0.9)
         }
 
+        @Test func temporaryRateLastsUntilReadingStops() async throws {
+            let app = await launch()
+            let reader: EasyReader = app.easyReader
+            reader.changeRate(to: AVSpeechUtteranceDefaultSpeechRate)
+            _ = try await startReading(reader)
+            #expect(reader.currentUtterance?.rate == AVSpeechUtteranceDefaultSpeechRate)
+            let paused = recorder.expect(.paused)
+            reader.pause()
+            try await paused.wait(timeout: 5)
+            #expect(reader.temporaryRate == AVSpeechUtteranceDefaultSpeechRate)
+            reader.stop()
+            #expect(reader.temporaryRate == nil)
+
+            _ = try await startReading(reader)
+            reader.changeRate(to: AVSpeechUtteranceDefaultSpeechRate)
+            reader.start(reading: MockReadable(longText))
+            #expect(reader.temporaryRate == nil, "reading something else")
+        }
+
         @Test func changingRateToSettingLeavesNoTemporaryRate() async {
             let app = await launch()
             let reader: EasyReader = app.easyReader
