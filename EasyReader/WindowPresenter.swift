@@ -51,8 +51,16 @@ enum WindowPresenter {
         return true
     }
 
+    /// Activated while still an accessory app (services, Open With), its menu bar stays blank until it's activated again.
+    private static var needsReactivation = false
+
+    static func prepareForService() {
+        if NSApp.activationPolicy() == .accessory { needsReactivation = true }
+    }
+
     // A Dock icon while open, so the window can be found with ⌘-Tab and the Dock.
     static func showAsRegular() {
+        if NSApp.isActive, NSApp.activationPolicy() == .accessory { needsReactivation = true }
         NSApp.setActivationPolicy(.regular)
         observeClose()
         // Closing the window hid an accessory app, and a hidden app's windows stay hidden.
@@ -62,6 +70,11 @@ enum WindowPresenter {
     // Activated before the policy change lands, the app isn't put first in ⌘-Tab.
     static func activateAfterPolicyChange(_ window: () -> NSWindow?) async {
         try? await Task.sleep(seconds: 0.1)
+        if needsReactivation {
+            needsReactivation = false
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.activate(options: [])
+            try? await Task.sleep(seconds: 0.1)
+        }
         NSApp.activate(ignoringOtherApps: true)
         // Not one closed meanwhile: ordering it front would open it again.
         if let window = window(), window.isVisible { window.makeKeyAndOrderFront(nil) }

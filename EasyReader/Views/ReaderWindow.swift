@@ -779,6 +779,7 @@ private final class DataTaskBox: @unchecked Sendable {
 @MainActor
 final class ReaderService: NSObject {
     @objc func readText(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        WindowPresenter.prepareForService()
         if !ReaderWindow.read(pasteboard) { error.pointee = "No text to read." }
     }
 
@@ -788,6 +789,7 @@ final class ReaderService: NSObject {
             error.pointee = "No file to read."
             return
         }
+        WindowPresenter.prepareForService()
         ReaderWindow.open(urls, thenRead: true)
     }
 }
