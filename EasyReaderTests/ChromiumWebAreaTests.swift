@@ -497,5 +497,21 @@ extension IntegrationTests {
             #expect(reader.start(reading: editor))
             try await stopped.wait(timeout: 15)
         }
+
+        @Test func readsAroundEmptyMessageBox() async throws {
+            let browser = try TestBrowser.launchTestPage(
+                html: """
+                    <!doctype html><title>Chat</title><main><p>The tea is ready.</p><p>Bring a cup.</p><p>The end of the test page.</p>
+                    <div id="box" role="textbox" aria-multiline="true" contenteditable="true"></div></main><script>box.focus()</script>
+                    """)
+            let page = try await TestBrowser.readable(in: browser)
+            let box = try #require(findElement(role: .textArea, in: page.handle))
+            let recorder = StateRecorder()
+            let reader = makeSilentReader(recorder: recorder)
+            #expect(reader.start(reading: .element(box, fromFocused: false)))
+            #expect(reader.readable is WebAreaReadableElement)
+            #expect(reader.spokenText?.text == "The tea is ready.")
+            reader.stop()
+        }
     }
 }

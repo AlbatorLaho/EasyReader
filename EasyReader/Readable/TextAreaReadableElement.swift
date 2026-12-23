@@ -138,6 +138,12 @@ final class TextAreaReadableElement: ReadableElement {
         return found
     }
 
+    /// Empty, or only the invisible characters web editors keep in an empty one.
+    var isBlank: Bool {
+        let blank = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}\u{200B}\u{FFFC}"))
+        return fullText?.unicodeScalars.allSatisfy(blank.contains) ?? true
+    }
+
     required init(_ element: AXElement) {
         scroller = (try? element.parent(with: .scrollArea)).map(ScrollBarScroller.init)
         super.init(element)

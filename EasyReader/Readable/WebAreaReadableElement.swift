@@ -56,6 +56,8 @@ final class WebAreaReadableElement: ReadableElement {
         while let outer = try? area.parent(with: .webArea) { area = outer }
         return area
     }()
+    /// The caret is in an empty text box: don't read from there.
+    var ignoresCaret = false
     /// Chromium with chrome://flags/#enable-accessibility-text-operation.
     private(set) lazy var canSelectByTextOperation =
         isChromium && handle.parameterizedAttributeNames.contains(AXParameterizedAttribute<AXTextOperation, AXAnyValue>.textOperation.name)
@@ -173,7 +175,7 @@ final class WebAreaReadableElement: ReadableElement {
                 follow(reported, in: text)
                 return reported.selection
             }
-            if let reported = report(in: text) {
+            if let reported = report(in: text), !ignoresCaret || !reported.string.isEmpty {
                 follow(reported, in: text)
                 return reported.selection
             }

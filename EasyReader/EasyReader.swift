@@ -611,6 +611,13 @@ extension EasyReader {
     private func findReadableElement(from element: AXElement, limit: Int = 1000) -> ReadableElement? {
         let startRole = try? element.role()
         let startReadable = try? element.readableElement(role: startRole)
+        // An empty message box (chats): the page around it.
+        if let textArea = startReadable as? TextAreaReadableElement, textArea.isBlank,
+            let page = readableAncestor(of: element)?.1 as? WebAreaReadableElement
+        {
+            page.ignoresCaret = true
+            return page
+        }
         // Focus is often deep inside one (a link in a web page): climb before the BFS fans out over the page.
         if startReadable == nil, let (ancestor, readable) = readableAncestor(of: element) {
             try? ancestor.set(.focused, to: true)
