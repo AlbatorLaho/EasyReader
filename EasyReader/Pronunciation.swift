@@ -300,6 +300,17 @@ extension Pronunciation {
         }
     }
 
+    static func spokenContentPronunciations() -> [Pronunciation]? {
+        let domain = UserDefaults.standard.persistentDomain(forName: "com.apple.universalaccess")
+        return spokenContentPronunciations(from: domain?["pronunciationsListKey"] as? [Data] ?? [])
+    }
+
+    static func spokenContentPronunciations(from archives: [Data]) -> [Pronunciation]? {
+        let entries = archives.compactMap(SpokenContentEntry.unarchive)
+        guard archives.isEmpty || !entries.isEmpty else { return nil }
+        return entries.flatMap(\.rules)
+    }
+
     var withNewID: Pronunciation {
         Pronunciation(
             search: search, replace: replace, appDomain: appDomain, language: language, ignoreCase: ignoreCase, wholeWord: wholeWord,
@@ -323,5 +334,52 @@ extension Pronunciation {
     func matchesRule(of other: Pronunciation) -> Bool {
         search == other.search && appDomain == other.appDomain && language == other.language && ignoreCase == other.ignoreCase
             && isRegex == other.isRegex
+    }
+}
+
+/// Stands in for the private class that System Settings archives its pronunciations as.
+final class SpokenContentEntry: NSObject, NSSecureCoding {
+    static let supportsSecureCoding = true
+
+    private let language: String?
+    private let search: String
+    private let replacement: String
+    private let ipa: String
+    private let bundleIDs: Set<String>
+    private let ignoreCase: Bool
+    private let isActive: Bool
+
+    static func unarchive(_ data: Data) -> SpokenContentEntry? {
+        guard let unarchiver = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }
+        defer { unarchiver.finishDecoding() }
+        unarchiver.setClass(SpokenContentEntry.self, forClassName: "UAPronunciationSubstitutionModel")
+        return unarchiver.decodeObject(of: SpokenContentEntry.self, forKey: NSKeyedArchiveRootObjectKey)
+    }
+
+    init?(coder: NSCoder) {
+        func string(_ key: String) -> String? { coder.decodeObject(of: NSString.self, forKey: key) as String? }
+        func flag(_ key: String) -> Bool { coder.decodeObject(of: NSNumber.self, forKey: key)?.boolValue ?? true }
+        guard let search = string("originalString") else { return nil }
+        self.search = search
+        replacement = string("replacementString") ?? ""
+        ipa = coder.decodeObject(of: NSAttributedString.self, forKey: "ipa")?.string ?? ""
+        language = string("language").flatMap { Locale(identifier: $0).languageCode }
+        let bundleIDs = coder.decodeObject(of: [NSSet.self, NSString.self], forKey: "bundleIdentifiers") as? Set<String>
+        self.bundleIDs = flag("appliesToAllApps") ? [] : bundleIDs ?? []
+        ignoreCase = flag("ignoreCase")
+        isActive = flag("active")
+    }
+
+    func encode(with coder: NSCoder) {}
+
+    var rules: [Pronunciation] {
+        let replace = ipa.isEmpty ? replacement : ipa
+        guard !search.isEmpty, !replace.isEmpty else { return [] }
+        let apps: [String?] = bundleIDs.isEmpty ? [nil] : bundleIDs.sorted()
+        return apps.map {
+            Pronunciation(
+                search: search, replace: replace, appDomain: $0, language: language, ignoreCase: ignoreCase, isPhonetic: !ipa.isEmpty,
+                enabled: isActive)
+        }
     }
 }

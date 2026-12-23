@@ -42,6 +42,9 @@ struct SettingsPronunciationsView: View {
                         Spacer()
                         Menu("Import") {
                             Button("Examples…", action: importExamples)
+                            if #available(macOS 15.0, *) {
+                                Button("From System Settings…", action: importFromSpokenContent)
+                            }
                             Button("From VoiceOver…", action: importFromVoiceOver)
                             Button("From File…", action: importFromFile)
                         }
@@ -50,7 +53,14 @@ struct SettingsPronunciationsView: View {
                             .disabled(pronunciations.isEmpty)
                     }
                     .alert(item: $importResult) { result in
-                        Alert(title: Text(result.title), message: result.message.map(Text.init))
+                        if result.offersSpokenContent {
+                            Alert(
+                                title: Text(result.title), message: result.message.map(Text.init),
+                                primaryButton: .default(Text("Open System Settings"), action: openSpokenContentSettings),
+                                secondaryButton: .cancel())
+                        } else {
+                            Alert(title: Text(result.title), message: result.message.map(Text.init))
+                        }
                     }
                     .sheet(item: $picker) { PronunciationPicker($0) }
                     .padding(.top, 6)
@@ -170,6 +180,27 @@ struct SettingsPronunciationsView: View {
         offerImport(of: examples.map(\.rule), from: "Examples", notes: notes, unchecked: alternatives)
     }
 
+    private func importFromSpokenContent() {
+        guard let imported = Pronunciation.spokenContentPronunciations() else {
+            importResult = ImportResult(
+                title: "Couldn't Import Pronunciations",
+                message: "This version of macOS may save its pronunciations differently.")
+            return
+        }
+        guard !imported.isEmpty else {
+            importResult = ImportResult(
+                title: "No Pronunciations",
+                message: "Pronunciations you add in System Settings → Accessibility can be imported here.",
+                offersSpokenContent: true)
+            return
+        }
+        offerImport(of: imported, from: "System Settings")
+    }
+
+    private func openSpokenContentSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent")!)
+    }
+
     private func importFromVoiceOver() {
         guard let rules = Pronunciation.voiceOverPronunciations() else {
             importResult = ImportResult(title: "Couldn't Import Pronunciations", message: "VoiceOver's preferences weren't found.")
@@ -240,6 +271,7 @@ struct SettingsPronunciationsView: View {
         let id = UUID()
         let title: String
         let message: String?
+        var offersSpokenContent = false
     }
 }
 

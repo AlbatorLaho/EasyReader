@@ -207,6 +207,51 @@ struct PronunciationTests {
         #expect(result.originalOffset(forSpoken: 7) == 12)
     }
 
+    @objc(SpokenContentModel) private final class SpokenContentModel: NSObject, NSCoding {
+        let values: [String: Any]
+        init(_ values: [String: Any]) { self.values = values }
+        init?(coder: NSCoder) { nil }
+        func encode(with coder: NSCoder) { for (key, value) in values { coder.encode(value, forKey: key) } }
+
+        var archive: Data {
+            let archiver = NSKeyedArchiver(requiringSecureCoding: false)
+            archiver.setClassName("UAPronunciationSubstitutionModel", for: Self.self)
+            archiver.encode(self, forKey: NSKeyedArchiveRootObjectKey)
+            return archiver.encodedData
+        }
+    }
+
+    @Test func spokenContentImport() throws {
+        func archive(_ search: String, _ replace: String, ipa: String = "", apps: Set<String> = [], on: Bool = true, language: String = "en") -> Data {
+            SpokenContentModel([
+                "originalString": search, "replacementString": replace, "ipa": NSAttributedString(string: ipa),
+                "bundleIdentifiers": apps as NSSet, "appliesToAllApps": NSNumber(value: apps.isEmpty),
+                "ignoreCase": NSNumber(value: on), "active": NSNumber(value: on), "language": language, "uuid": NSUUID(),
+            ]).archive
+        }
+        let rules = try #require(
+            Pronunciation.spokenContentPronunciations(from: [
+                archive("GUI", "gooey"),
+                archive("", ""),
+                archive("brb", "be right back", apps: ["com.apple.TextEdit", "com.apple.Safari"], on: false),
+                archive("té", "infusión", language: "es"),
+                archive("tomato", "", ipa: "təˈmɑːtəʊ"),
+                Data("not an archive".utf8),
+            ]))
+        #expect(rules.map(\.search) == ["GUI", "brb", "brb", "té", "tomato"])
+        #expect(rules.map(\.replace) == ["gooey", "be right back", "be right back", "infusión", "təˈmɑːtəʊ"])
+        #expect(rules.map(\.appDomain) == [nil, "com.apple.Safari", "com.apple.TextEdit", nil, nil])
+        #expect(rules.map(\.enabled) == [true, false, false, true, true])
+        #expect(rules.map(\.ignoreCase) == [true, false, false, true, true])
+        #expect(rules.map(\.isPhonetic) == [false, false, false, false, true])
+        #expect(rules.map(\.language) == ["en", "en", "en", "es", "en"])
+    }
+
+    @Test func spokenContentImportWithoutReadableRules() {
+        #expect(Pronunciation.spokenContentPronunciations(from: [])?.isEmpty == true)
+        #expect(Pronunciation.spokenContentPronunciations(from: [Data("not an archive".utf8)]) == nil)
+    }
+
     @Test func voiceOverImport() {
         let preferences: [String: Any] = [
             "custom.pronunciation.2": [
