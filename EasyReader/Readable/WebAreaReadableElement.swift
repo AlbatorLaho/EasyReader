@@ -30,6 +30,7 @@ final class WebAreaReadableElement: ReadableElement {
     /// Only for the current main-actor turn: read several times per unit, but the page may change between units.
     private var cachedText: String?
     private var cachedContent: (text: String, landmarks: (content: Range<Int>?, navigation: [Range<Int>]))?
+    private var cachedButtonTexts: (text: String, buttons: [(text: String, element: AXElement)])?
     private var cachedLastIndex: (text: String, index: Int)?
 
     /// App-wide AX flags this readable turned on, restored by `endReading`.
@@ -552,9 +553,116 @@ final class WebAreaReadableElement: ReadableElement {
     private func content(in text: String) -> Range<Int>? { landmarks(in: text).content }
 
     override func isSkipped(_ unit: Selection) -> Bool {
-        guard isChromium, let text = fullText, let parts = leafParts(in: unit, text: text), !parts.isEmpty else { return false }
-        return parts.allSatisfy(\.leaf.isGenerated)
+        guard let text = fullText else { return false }
+        guard isChromium else {
+            let words = Self.words(in: unit, of: text)
+            return !words.isEmpty && words.allSatisfy { element(at: ($0.lowerBound + $0.upperBound) / 2, in: text).map(isControlText) ?? false }
+        }
+        let parts = leafParts(in: unit, text: text) ?? []
+        if parts.isEmpty { return isButtonLabel(unit, in: text) }
+        return parts.allSatisfy(\.leaf.isGenerated) || parts.allSatisfy { isControlText($0.leaf.element) }
     }
+
+    nonisolated static func words(in unit: Selection, of text: String) -> [Range<Int>] {
+        var start = unit.lowerBound
+        return unit.substring(of: text).components(separatedBy: blank).compactMap { word in
+            defer { start += word.utf16.count + 1 }
+            return word.isEmpty ? nil : start..<start + word.utf16.count
+        }
+    }
+
+    private func element(at offset: Int, in text: String) -> AXElement? {
+        if isChromium { return leaves(for: text)?.leaf(containing: offset)?.element }
+        let marker = markerRange(for: Selection(offset..<offset + 1), in: text)?.start
+        return marker.flatMap { try? handle.attribute(.uiElementForTextMarker, for: $0) }
+    }
+
+    // Buttons and plain text boxes can have page text but no leaf.
+    private func isButtonLabel(_ unit: Selection, in text: String) -> Bool {
+        let buttons = buttonTexts(in: text)
+        let string = unit.substring(of: text)
+        guard Self.isMade(of: buttons.map(\.text), string) else { return false }
+        let label = string.trimmingCharacters(in: Self.blank)
+        return !buttons.contains { $0.text == label && isInHeading($0.element) }
+    }
+
+    private func isInHeading(_ element: AXElement) -> Bool {
+        ancestry(of: element).prefix(5).contains { (try? $0.role()) == .heading }
+    }
+
+    private func ancestry(of element: AXElement) -> UnfoldFirstSequence<AXElement> {
+        sequence(first: element) { try? $0.parent() }
+    }
+
+    /// Whether `text` is only `labels` (longest first) and blanks, the last one maybe in part.
+    nonisolated static func isMade(of labels: [String], _ text: String) -> Bool {
+        var rest = text.trimmingCharacters(in: blank)
+        guard !rest.isEmpty else { return false }
+        while !rest.isEmpty {
+            if labels.contains(where: { $0.contains(rest) }) { return true }
+            guard let label = labels.first(where: rest.hasPrefix) else { return false }
+            rest = rest.dropFirst(label.count).trimmingCharacters(in: blank)
+        }
+        return true
+    }
+
+    private func buttonTexts(in text: String) -> [(text: String, element: AXElement)] {
+        if let cachedButtonTexts, cachedButtonTexts.text == text { return cachedButtonTexts.buttons }
+        let controls = ((try? outermostArea.attribute(.uiElementsForSearchPredicate, for: .control)) ?? []).compactMap(\.element)
+        let buttons = controls.compactMap { element -> (text: String, element: AXElement)? in
+            guard let role = try? element.role(), Self.buttonRoles.contains(role) || Self.textBoxRoles.contains(role),
+                let range = try? outermostArea.attribute(.textMarkerRangeForUIElement, for: element),
+                let string = try? outermostArea.attribute(.stringForTextMarkerRange, for: range)
+            else { return nil }
+            let label = string.trimmingCharacters(in: Self.blank)
+            return label.isEmpty ? nil : (label, element)
+        }
+        cachedButtonTexts = (text, buttons.sorted { $0.text.count > $1.text.count })
+        return cachedButtonTexts?.buttons ?? []
+    }
+
+    // Without a leaf of their own: later leaves would be found in their text.
+    private func longButtons(in text: String) -> [Range<Int>] {
+        buttonTexts(in: text).compactMap { button in
+            let length = button.text.utf16.count
+            guard length >= 20, (try? button.element.attribute(.children))?.isEmpty != false,
+                let start = (try? handle.attribute(.textMarkerRangeForUIElement, for: button.element))?.start,
+                let measured = offset(of: start, in: text),
+                let found = Self.nearestOccurrence(of: button.text, to: measured, in: text, within: 16)
+            else { return nil }
+            return found..<found + length
+        }
+    }
+
+    private nonisolated static let blank = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FFFC}"))
+
+    /// Visually hidden (tooltips), in a text box, or in a button (not one in a heading: FAQs).
+    private func isControlText(_ leaf: AXElement) -> Bool {
+        if isHidden(leaf) { return true }
+        var isButton = false
+        for element in ancestry(of: leaf).prefix(8) {
+            guard let role = try? element.role(), role != .webArea else { break }
+            if role == .heading { return false }
+            if Self.textBoxRoles.contains(role) { return !isReading(in: element) }
+            if Self.buttonRoles.contains(role) { isButton = true }
+        }
+        return isButton
+    }
+
+    // Out of view, text keeps its width. Outside Chromium only its parent is narrow.
+    private func isHidden(_ leaf: AXElement) -> Bool {
+        if let frame = try? leaf.attribute(.frame), frame.width <= 1 { return true }
+        guard !isChromium, let frame = try? leaf.parent()?.attribute(.frame) else { return false }
+        return frame.width > 0 && frame.width <= 1
+    }
+
+    private func isReading(in box: AXElement) -> Bool {
+        guard let trackedSelection, let text = fullText, let element = element(at: trackedSelection.lowerBound, in: text) else { return false }
+        return ancestry(of: element).prefix(8).contains(box)
+    }
+
+    private static let textBoxRoles: Set<AXRole> = [.textArea, AXRole(kAXTextFieldRole), AXRole(kAXComboBoxRole)]
+    private static let buttonRoles: Set<AXRole> = [AXRole(kAXButtonRole), AXRole(kAXPopUpButtonRole), AXRole(kAXMenuButtonRole), AXRole(kAXCheckBoxRole)]
 
     /// `content`: `<main>`, else the first `<article>`, else the page minus the landmarks at its start and end (nil: none); `navigation`: its navigation landmarks.
     private func landmarks(in text: String) -> (content: Range<Int>?, navigation: [Range<Int>]) {
@@ -596,7 +704,6 @@ final class WebAreaReadableElement: ReadableElement {
     /// `text` minus the `regions` at its start and end (only blanks between them); nil if none or nothing is left.
     nonisolated static func trimming(_ regions: [Range<Int>], from text: String) -> Range<Int>? {
         let utf16 = Array(text.utf16)
-        let blank = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FFFC}"))
         func isBlank(_ range: Range<Int>) -> Bool {
             range.isEmpty || String(decoding: utf16[range], as: UTF16.self).unicodeScalars.allSatisfy(blank.contains)
         }
@@ -777,7 +884,7 @@ final class WebAreaReadableElement: ReadableElement {
     private func leaves(for text: String) -> PageLeaves? {
         if let pageLeaves, pageLeaves.text == text, !pageLeaves.hasStaleLeaves { return pageLeaves }
         let hint = pageLeaves?.cursorElement ?? reportedLeaf
-        pageLeaves = PageLeaves(webArea: handle, text: text) { [weak self] element in
+        pageLeaves = PageLeaves(webArea: handle, text: text, leafless: longButtons(in: text)) { [weak self] element in
             guard let self, let range = try? handle.attribute(.textMarkerRangeForUIElement, for: element),
                 let start = range.start
             else { return nil }
@@ -790,6 +897,49 @@ final class WebAreaReadableElement: ReadableElement {
 
     // Needs web-area-anchored markers (leaf ones stop at the leaf); located by text near index + learned drift.
     override func textBlock(containing offset: Int) -> Selection? {
+        guard let text = fullText else { return nil }
+        // WebKit's text has a line per block.
+        let block = isChromium || isFirefox ? paragraphBlock(containing: offset) : Self.line(containing: offset, in: text)
+        return block.map { hiddenEndsApart($0, containing: offset, in: text) }
+    }
+
+    nonisolated static func line(containing offset: Int, in text: String) -> Selection? {
+        let string = text as NSString
+        guard offset < string.length else { return nil }
+        return Selection(string.lineRange(for: NSRange(location: offset, length: 0)))
+    }
+
+    /// The part of `block` holding `offset`: hidden text at its start, its end, or what's between.
+    private func hiddenEndsApart(_ block: Selection, containing offset: Int, in text: String) -> Selection {
+        func visible(_ part: Range<Int>) -> Range<Int>? {
+            let words = Self.words(in: Selection(part), of: text)
+            guard let first = words.first, let last = words.last else { return nil }
+            return first.lowerBound..<last.upperBound
+        }
+        func hidden(at offset: Int) -> String? {
+            guard let element = element(at: offset, in: text), isHidden(element),
+                let range = try? handle.attribute(.textMarkerRangeForUIElement, for: element)
+            else { return nil }
+            return (try? handle.attribute(.stringForTextMarkerRange, for: range))?.trimmingCharacters(in: Self.blank)
+        }
+        var (start, end) = (block.lowerBound, block.upperBound)
+        for _ in 0..<8 {
+            guard let part = visible(start..<end), let string = hidden(at: part.upperBound - 1), !string.isEmpty,
+                string.utf16.count < part.count, Selection(part).substring(of: text).hasSuffix(string)
+            else { break }
+            end = part.upperBound - string.utf16.count
+        }
+        for _ in 0..<8 {
+            guard let part = visible(start..<end), let string = hidden(at: part.lowerBound + 1), !string.isEmpty,
+                string.utf16.count < part.count, Selection(part).substring(of: text).hasPrefix(string)
+            else { break }
+            start = part.lowerBound + string.utf16.count
+        }
+        if offset < start { return Selection(block.lowerBound..<start) }
+        return offset < end ? Selection(start..<end) : Selection(end..<block.upperBound)
+    }
+
+    private func paragraphBlock(containing offset: Int) -> Selection? {
         if isFirefox { return firefoxParagraph(containing: offset) }
         guard var block = paragraph(containing: offset) ?? leafParagraph(containing: offset) else { return nil }
         // Chromium splits a paragraph at a floated page number.

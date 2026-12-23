@@ -28,10 +28,12 @@ extension IntegrationTests {
             (try? AXElement.application(pid: browser.processIdentifier).attribute(.windows))?.first
         }
 
-        private func readable() async throws -> WebAreaReadableElement {
+        private func readable(in process: Process? = nil) async throws -> WebAreaReadableElement {
+            let pid = (process ?? browser).processIdentifier
             var readable: WebAreaReadableElement?
             try await waitUntil(timeout: 10, "web test page") {
-                guard let window = browserWindow(), let element = findElement(role: .webArea, in: window) else { return false }
+                guard let window = (try? AXElement.application(pid: pid).attribute(.windows))?.first, let element = findElement(role: .webArea, in: window)
+                else { return false }
                 readable = try element.readableElement() as? WebAreaReadableElement
                 return readable?.fullText?.contains("The end of the test page.") == true
             }
@@ -184,18 +186,34 @@ extension IntegrationTests {
             #expect(after < before, "selection did not move up into view (\(before) → \(after))")
         }
 
+        @Test func skipsControls() async throws {
+            let html = """
+                <!doctype html><title>Tea</title><p>First cup. Second cup.</p><div role="button" tabindex="0">Pour tea</div>
+                <div style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Click to pour</div>
+                <h2><button>Is it hot?</button></h2><div role="textbox" aria-multiline="true" contenteditable="true">Dear kettle</div>
+                <p>It is <button>very</button> hot.</p><span>Warm cup</span><div style="position:absolute;width:1px;height:1px;overflow:hidden">Hint here</div><p style="margin-top:4000px">Far below.</p><p>The end of the test page.</p>
+                """
+            let other = try WebTestPage.launch(arguments: [WebTestPage.otherHTML, html])
+            Teardown.add { other.terminate() }
+            let page = try await readable(in: other)
+            let text = try #require(page.fullText)
+            for (unit, isSkipped) in [
+                ("Second cup.", false), ("Pour tea", true), ("Click to pour", true), ("Is it hot?", false), ("Dear kettle", true),
+                ("Far below.", false),
+            ] {
+                #expect(page.isSkipped(try Selection(of: unit, in: text)) == isSkipped, "\(unit)")
+            }
+            let mixed = try Selection(of: "It is", in: text).lowerBound..<Selection(of: "hot.", in: text).upperBound
+            #expect(!page.isSkipped(Selection(mixed)))
+            let hint = try Selection(of: "Hint here", in: text)
+            #expect(page.textBlock(containing: hint.lowerBound)?.lowerBound == hint.lowerBound)
+            #expect(page.isSkipped(hint))
+        }
+
         @Test func scrollsOuterScrollView() async throws {
             let nested = try WebTestPage.launch(arguments: [WebTestPage.inOuterScrollView])
             Teardown.add { nested.terminate() }
-            var found: WebAreaReadableElement?
-            try await waitUntil(timeout: 10, "nested web test page") {
-                guard let window = (try? AXElement.application(pid: nested.processIdentifier).attribute(.windows))?.first,
-                    let element = findElement(role: .webArea, in: window)
-                else { return false }
-                found = try element.readableElement() as? WebAreaReadableElement
-                return found?.fullText?.contains("The end of the test page.") == true
-            }
-            let readable = try #require(found)
+            let readable = try await readable(in: nested)
             let text = try #require(readable.fullText)
             let window = try #require(try readable.handle.attribute(.window)?.attribute(.frame))
             for target in ["The end of the test page.", "Paragraph 20 ", "EasyReader test page"] {

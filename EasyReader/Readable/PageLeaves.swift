@@ -17,6 +17,8 @@ final class PageLeaves {
     let text: String
     private let utf16: [UInt16]
     private let elements: [AXElement]
+    /// Page text that belongs to no leaf (long buttons): not searched.
+    private let leafless: [Range<Int>]
     /// The slow way, through text markers.
     private let measure: (AXElement) -> Int?
     private var forms: [[Form]?]
@@ -37,12 +39,13 @@ final class PageLeaves {
     private(set) var hasStaleLeaves = false
     var cursorElement: AXElement? { cursor.map { elements[$0] } }
 
-    init?(webArea: AXElement, text: String, measure: @escaping (AXElement) -> Int?) {
+    init?(webArea: AXElement, text: String, leafless: [Range<Int>] = [], measure: @escaping (AXElement) -> Int?) {
         let elements = ((try? webArea.attribute(.uiElementsForSearchPredicate, for: .staticText)) ?? []).compactMap(\.element)
         guard !elements.isEmpty else { return nil }
         self.text = text
         utf16 = Array(text.utf16)
         self.elements = elements
+        self.leafless = leafless
         self.measure = measure
         forms = Array(repeating: nil, count: elements.count)
         starts = Array(repeating: nil, count: elements.count)
@@ -266,10 +269,16 @@ final class PageLeaves {
         let forms = forms(of: index)
         guard !forms[0].text.isEmpty else { return offset }
         let firsts = Set(forms.map { $0.text[0] })
-        let last = min(offset + Self.maxGap, utf16.count - 1)
-        guard offset <= last else { return nil }
-        for start in offset...last where firsts.contains(utf16[start]) {
-            if matches(index, at: start, exact: start - offset > Self.maxTrimmedDistance) { return start }
+        var start = offset
+        var last = min(offset + Self.maxGap, utf16.count - 1)
+        while start <= last {
+            if let region = leafless.first(where: { $0.contains(start) }) {
+                last = min(last + region.upperBound - start, utf16.count - 1)
+                start = region.upperBound
+                continue
+            }
+            if firsts.contains(utf16[start]), matches(index, at: start, exact: start - offset > Self.maxTrimmedDistance) { return start }
+            start += 1
         }
         return nil
     }
@@ -277,10 +286,15 @@ final class PageLeaves {
     private func findBackward(_ index: Int, before offset: Int) -> Int? {
         let forms = forms(of: index)
         guard !forms[0].text.isEmpty else { return offset }
-        let first = max(0, offset - forms[0].text.count - Self.maxGap)
-        let last = offset - 1
-        guard first <= last else { return nil }
-        for start in (first...last).reversed() {
+        var first = max(0, offset - forms[0].text.count - Self.maxGap)
+        var start = offset - 1
+        while start >= first {
+            if let region = leafless.first(where: { $0.contains(start) }) {
+                first = max(0, first - (start - region.lowerBound + 1))
+                start = region.lowerBound - 1
+                continue
+            }
+            defer { start -= 1 }
             if let form = form(of: index, at: start, exact: offset - start - forms[0].text.count > Self.maxTrimmedDistance),
                 start + form.text.count <= offset
             {

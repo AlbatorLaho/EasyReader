@@ -66,6 +66,8 @@ enum WebTestPage {
 
     /// Argument: the page at full height in a scroll view around it.
     static let inOuterScrollView = "in-outer-scroll-view"
+    /// Argument: the HTML after it instead of `html`.
+    static let otherHTML = "html"
 
     @MainActor
     static func run() -> Never {
@@ -88,7 +90,8 @@ enum WebTestPage {
         } else {
             window.contentView = webView
         }
-        webView.loadHTMLString(html, baseURL: nil)
+        let other = CommandLine.arguments.firstIndex(of: otherHTML).map { CommandLine.arguments[$0 + 1] }
+        webView.loadHTMLString(other ?? html, baseURL: nil)
         window.makeKeyAndOrderFront(nil)
         app.run()
         exit(0)

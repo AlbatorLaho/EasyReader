@@ -40,6 +40,15 @@ struct WebAreaReadableElementLogicTests {
     }
 
     @Test(arguments: [
+        ("Show kettle", true), ("Show kettleToggle cups\u{FFFC}Toggle spoons\u{FFFC}\u{FFFC}", true),
+        ("Toggle cupsThe tea is", true),  // the start of a longer one
+        ("sings. ", true), ("Show kettle, please", false), ("The cup is hot.", false), ("\u{FFFC}", false),
+    ])
+    func tellsButtonLabels(text: String, expected: Bool) {
+        #expect(WebAreaReadableElement.isMade(of: ["The tea is hot. It sings.", "Toggle spoons", "Show kettle", "Toggle cups"], text) == expected)
+    }
+
+    @Test(arguments: [
         ("List. ", "", "", ""), ("", "", "", " More."), ("List. ", "", "New one. ", " More."), ("Old list. ", "Old end.", "", ""),
         (String(repeating: "Item. ", count: 200), "", "", ""),
     ])

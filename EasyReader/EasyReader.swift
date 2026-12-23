@@ -309,17 +309,13 @@ final class EasyReader: NSObject {
         }
         var nextSelection = textSelector.select(direction, from: selection, in: fullText, blocks: { readable.textBlock(containing: $0) })
         let skipped = readable.skippedRanges.filter { !$0.contains(selection.lowerBound) }
-        for _ in skipped.indices {
-            guard !nextSelection.isEmpty, let region = skipped.first(where: { $0.contains(nextSelection.lowerBound) }) else { break }
-            Log.reader.debug("nextSelection(\(direction)): skipping \(region)")
-            let edge = direction == .forward ? region.upperBound : region.lowerBound
-            nextSelection = textSelector.select(
-                direction, from: Selection(edge..<edge), in: fullText, blocks: { readable.textBlock(containing: $0) })
-        }
         for _ in 0..<100 {
-            guard !nextSelection.isEmpty, readable.isSkipped(nextSelection) else { break }
-            Log.reader.debug("nextSelection(\(direction)): skipping unit \(nextSelection)")
-            let edge = direction == .forward ? nextSelection.upperBound : nextSelection.lowerBound
+            guard !nextSelection.isEmpty else { break }
+            let region = skipped.first { $0.contains(nextSelection.lowerBound) }
+            guard region != nil || readable.isSkipped(nextSelection) else { break }
+            let passed = region ?? nextSelection.lowerBound..<nextSelection.upperBound
+            Log.reader.debug("nextSelection(\(direction)): skipping \(passed)")
+            let edge = direction == .forward ? passed.upperBound : passed.lowerBound
             nextSelection = textSelector.select(
                 direction, from: Selection(edge..<edge), in: fullText, blocks: { readable.textBlock(containing: $0) })
         }

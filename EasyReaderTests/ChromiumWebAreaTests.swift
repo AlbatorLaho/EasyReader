@@ -498,6 +498,34 @@ extension IntegrationTests {
             try await stopped.wait(timeout: 15)
         }
 
+        @Test func skipsHiddenText() async throws {
+            let browser = try TestBrowser.launchTestPage(
+                html: """
+                    <!doctype html><title>Hidden</title><p>First cup.</p>
+                    <div style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Click to pour</div>
+                    <p style="margin-top:4000px">Far below.</p><p>The end of the test page.</p>
+                    """)
+            let page = try await TestBrowser.readable(in: browser)
+            let text = try #require(page.fullText)
+            for (unit, isSkipped) in [("First cup.", false), ("Click to pour", true), ("Far below.", false)] {
+                #expect(page.isSkipped(try Selection(of: unit, in: text)) == isSkipped, "\(unit)")
+            }
+        }
+
+        @Test func skipsButtons() async throws {
+            let browser = try TestBrowser.launchTestPage(
+                html: """
+                    <!doctype html><title>Buttons</title><p>First cup.</p><div><button>Pour tea</button></div><textarea>Dear kettle</textarea><h2><button>Is it hot?</button></h2><p>The end of the test page.</p>
+                    """)
+            let page = try await TestBrowser.readable(in: browser)
+            let text = try #require(page.fullText)
+            for (unit, isSkipped) in [
+                ("First cup.", false), ("Pour tea", true), ("Dear kettle", true), ("Is it hot?", false), ("The end of the test page.", false),
+            ] {
+                #expect(page.isSkipped(try Selection(of: unit, in: text)) == isSkipped, "\(unit)")
+            }
+        }
+
         @Test func readsAroundEmptyMessageBox() async throws {
             let browser = try TestBrowser.launchTestPage(
                 html: """

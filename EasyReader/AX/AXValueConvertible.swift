@@ -175,6 +175,7 @@ struct AXSearchPredicate: AXEncodable {
 
     static let staticText = AXSearchPredicate(searchKey: "AXStaticTextSearchKey")
     static let landmark = AXSearchPredicate(searchKey: "AXLandmarkSearchKey")
+    static let control = AXSearchPredicate(searchKey: "AXControlSearchKey")
     // Chromium returns every element for this key.
     static let article = AXSearchPredicate(searchKey: "AXArticleSearchKey", resultsLimit: 5000)
 
