@@ -10,6 +10,9 @@ struct SettingsGeneralView: View {
     @Default(.quitClosesWindows) private var quitClosesWindows
     @Default(.readerOpensNewWindows) private var readerOpensNewWindows
     @Default(.readerAlwaysLight) private var readerAlwaysLight
+    @Default(.readerFont) private var readerFont
+    @Default(.readerFontSize) private var readerFontSize
+    @Default(.readerFontChangesDocuments) private var readerFontChangesDocuments
     @Default(.readSelectedTextFallback) private var readSelectedTextFallback
 
     private static var loginItemsPath: String {
@@ -62,6 +65,26 @@ struct SettingsGeneralView: View {
                                 "Show documents with dark text on a light background, even when your Mac is in Dark Mode.",
                                 "On: documents always show dark text on a light background, the way they'd print.",
                                 "Off: when your Mac is in Dark Mode, the Reader window is dark too, and the document's colors are adjusted to stay readable (black text turns light), like TextEdit's \"Use Dark Background for Windows\"."
+                            )
+
+                        Button(action: ReaderFontPanel.show) {
+                            Text(ReaderFont(name: readerFont, size: readerFontSize, changesDocuments: false).title)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .accessibilityHint(Text("Opens the Fonts window"))
+                        .info(
+                            "The font and size text is shown in.",
+                            "Used for plain text: text files, text you paste, and selections opened in the Reader window. Web pages and formatted documents keep their own fonts unless you turn on the option below.",
+                            "PDFs always look the way they were made."
+                        )
+                        .formLabel(Text("Font:"))
+
+                        Toggle("Use font for all documents", isOn: $readerFontChangesDocuments)
+                            .info(
+                                "Also use this font and size for web pages and formatted documents.",
+                                "On: web pages, rich text and Word documents use the font too, with most of their text at that size. Headings stay bigger, and bold, italic and code are kept.",
+                                "Off: they keep the fonts and sizes they came with."
                             )
 
                         Toggle("Open selection for unsupported apps", isOn: $readSelectedTextFallback)

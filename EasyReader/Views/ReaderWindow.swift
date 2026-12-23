@@ -25,9 +25,8 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
     private var loadTask: Task<Void, Never>?
     /// Counts loads, so one replaced by a newer load leaves the window to it.
     private var loadCount = 0
-    private var alwaysLightTask: Task<Void, Never>?
-
-    private static let font = NSFont.systemFont(ofSize: 18)
+    private var settingsTasks: [Task<Void, Never>] = []
+    private var font = ReaderFont.current
 
     static let contentTypes: [UTType] =
         [.text, .rtfd, .flatRTFD, .webArchive, .pdf]
@@ -44,7 +43,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
             backing: .buffered, defer: true)
         super.init()
         textView.onDrop = { [weak self] url in self?.open(url) }
-        textView.font = Self.font
+        textView.typingAttributes.merge(font.plainAttributes) { $1 }
         textView.textContainerInset = NSSize(width: 12, height: 12)
         textView.allowsUndo = true
         textView.usesFindBar = true
@@ -89,11 +88,18 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
 
         // Right away: the first update comes a turn later (black text on dark until then).
         applyAlwaysLight(Defaults[.readerAlwaysLight])
-        alwaysLightTask = Task { [weak self] in
-            for await alwaysLight in Defaults.updates(.readerAlwaysLight) {
-                self?.applyAlwaysLight(alwaysLight)
-            }
-        }
+        settingsTasks = [
+            Task { [weak self] in
+                for await alwaysLight in Defaults.updates(.readerAlwaysLight) {
+                    self?.applyAlwaysLight(alwaysLight)
+                }
+            },
+            Task { [weak self] in
+                for await _ in Defaults.updates(ReaderFont.keys) {
+                    self?.applyFont()
+                }
+            },
+        ]
     }
 
     /// Portrait, like a page: 640 wide, 1.3× as tall, within the screen.
@@ -149,6 +155,15 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
         pdfView.appearance = alwaysLight ? NSAppearance(named: .aqua) : nil
     }
 
+    private func applyFont() {
+        guard let storage = textView.textStorage, font != .current else { return }
+        font = .current
+        storage.beginEditing()
+        font.apply(to: storage)
+        storage.endEditing()
+        if storage.length == 0 { textView.typingAttributes.merge(font.plainAttributes) { $1 } }
+    }
+
     func windowWillClose(_ notification: Notification) {
         loadTask?.cancel()
         if !UserDefaults.isUnderTest, !Self.windows.contains(where: { $0 !== self && $0.window.isVisible }) {
@@ -157,7 +172,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
         // One window is kept (with its text) for reuse.
         if Self.windows.count > 1 {
             Self.windows.removeAll { $0 === self }
-            alwaysLightTask?.cancel()
+            for task in settingsTasks { task.cancel() }
         }
     }
 
@@ -283,7 +298,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
         let text = try NSMutableAttributedString(url: url, options: [:], documentAttributes: &attributes)
         let documentAttributes = attributes as? [NSAttributedString.DocumentAttributeKey: Any] ?? [:]
         if documentAttributes[.documentType] as? NSAttributedString.DocumentType == .plain {
-            text.addAttribute(.font, value: Self.font, range: NSRange(location: 0, length: text.length))
+            text.addAttributes(ReaderFont.current.plainAttributes, range: NSRange(location: 0, length: text.length))
         }
         show(text, title: url.lastPathComponent, documentAttributes: documentAttributes)
         window.representedURL = url
@@ -330,7 +345,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
             documentAttributes = attributes as? [NSAttributedString.DocumentAttributeKey: Any] ?? [:]
         } else {
             let plain = try NSMutableAttributedString(data: data, options: options, documentAttributes: nil)
-            plain.addAttribute(.font, value: Self.font, range: NSRange(location: 0, length: plain.length))
+            plain.addAttributes(ReaderFont.current.plainAttributes, range: NSRange(location: 0, length: plain.length))
             text = plain
         }
         let title = isHTML ? Self.pageTitle(in: data, encoding: encoding) : nil
@@ -420,7 +435,10 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
         pdfView.document = nil
         let (text, background) = Self.separatingPageBackground(text, documentAttributes: documentAttributes)
         textView.backgroundColor = background ?? .textBackgroundColor
-        textView.textStorage?.setAttributedString(text)
+        let styled = NSMutableAttributedString(attributedString: text)
+        font = .current
+        font.apply(to: styled)
+        textView.textStorage?.setAttributedString(styled)
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         textView.scrollToBeginningOfDocument(nil)
         textView.undoManager?.removeAllActions()
@@ -596,7 +614,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
     }
 
     static func plainText(_ string: String) -> NSAttributedString {
-        NSAttributedString(string: string, attributes: [.font: font])
+        NSAttributedString(string: string, attributes: ReaderFont.current.plainAttributes)
     }
 
     /// Opens or reads what was dropped on the menu bar icon or sent by Services; false if there's nothing to read.

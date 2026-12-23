@@ -32,7 +32,7 @@ extension IntegrationTests {
             #expect(reader.window.title == "Notes.txt")
             #expect(reader.window.representedURL == url)
             let font = reader.textView.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-            #expect(font?.pointSize == 18)
+            #expect(font?.pointSize == 16)
         }
 
         @Test func loadsHTMLPageWithItsTitle() async throws {
@@ -201,6 +201,62 @@ extension IntegrationTests {
             try? await waitUntil(timeout: 2) { reader.textView.usesAdaptiveColorMappingForDarkAppearance }
             #expect(reader.textView.usesAdaptiveColorMappingForDarkAppearance)
             #expect(reader.textView.enclosingScrollView?.appearance == nil)
+        }
+
+        private func font(at offset: Int) -> NSFont? {
+            reader.textView.textStorage?.attribute(.font, at: offset, effectiveRange: nil) as? NSFont
+        }
+
+        @Test func fontSettingChangesOpenPlainText() async throws {
+            reader.show(ReaderWindow.plainText("The kettle is on."), title: "Test")
+            Defaults[.readerFont] = "Georgia"
+            Defaults[.readerFontSize] = 24
+            try await waitUntil(timeout: 2) { font(at: 0)?.pointSize == 24 }
+            #expect(font(at: 0)?.familyName == "Georgia")
+            Defaults.reset(.readerFont, .readerFontSize)
+            try await waitUntil(timeout: 2) { font(at: 0) == .systemFont(ofSize: 16) }
+        }
+
+        @Test func fontsWindowChangesTheSetting() throws {
+            ReaderFontPanel.show()
+            Teardown.add { NSFontPanel.shared.close() }
+            NSFontPanel.shared.setPanelFont(try #require(NSFont(name: "Georgia-Bold", size: 24)), isMultiple: false)
+            NSFontManager.shared.modifyFontViaPanel(nil)
+            #expect(ReaderFont.current == ReaderFont(name: "Georgia-Bold", size: 24, changesDocuments: false))
+            NSFontPanel.shared.close()
+            #expect(NSFontManager.shared.target == nil)
+        }
+
+        @Test func choosingTheSystemFontClearsTheName() {
+            Defaults[.readerFont] = "Georgia"
+            ReaderFont.choose(.systemFont(ofSize: 200))
+            #expect(Defaults[.readerFont] == nil && Defaults[.readerFontSize] == ReaderFont.sizes.upperBound)
+        }
+
+        @Test func documentsKeepTheirFontsUnlessChosen() async throws {
+            let text = NSMutableAttributedString(string: "Tea", attributes: [.font: NSFont(name: "Times-Bold", size: 24)!])
+            text.append(NSAttributedString(string: " is made with hot water ", attributes: [.font: NSFont(name: "Times-Roman", size: 12)!]))
+            text.append(NSAttributedString(string: "pour()", attributes: [.font: NSFont(name: "Courier", size: 12)!]))
+            Defaults[.readerFont] = "Georgia"
+            reader.show(text, title: "Test")
+            #expect(font(at: 0)?.fontName == "Times-Bold" && font(at: 5)?.pointSize == 12)
+
+            Defaults[.readerFontChangesDocuments] = true
+            try await waitUntil(timeout: 2) { font(at: 5)?.familyName == "Georgia" }
+            #expect(font(at: 5)?.pointSize == 16)
+            #expect(font(at: 0)?.fontName == "Georgia-Bold" && font(at: 0)?.pointSize == 32)
+            #expect(font(at: text.length - 1)?.familyName == "Courier" && font(at: text.length - 1)?.pointSize == 16)
+
+            Defaults[.readerFontChangesDocuments] = false
+            try await waitUntil(timeout: 2) { font(at: 5)?.fontName == "Times-Roman" }
+            #expect(font(at: 0)?.fontName == "Times-Bold" && font(at: 0)?.pointSize == 24)
+        }
+
+        @Test func typedTextUsesTheFontSetting() async throws {
+            Defaults[.readerFontSize] = 30
+            try await waitUntil(timeout: 2) { (reader.textView.typingAttributes[.font] as? NSFont)?.pointSize == 30 }
+            reader.textView.insertText("Tea", replacementRange: NSRange(location: 0, length: 0))
+            #expect(font(at: 0)?.pointSize == 30)
         }
 
         /// With "Open each document in a new window", each file gets a window (the empty front one first); without, one window takes the first file.
