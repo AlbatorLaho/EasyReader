@@ -230,7 +230,7 @@ final class NowPlayingManager {
     private static func playbackInfo(progress: EasyReader.Progress?, rate: Float) -> [String: Any] {
         var info: [String: Any] = [
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: SpeechRate.multiplier(forRate: Defaults.Keys.speechRate.defaultValue),
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: SpeechRate.multiplier(forRate: AVSpeechUtteranceDefaultSpeechRate),
             MPNowPlayingInfoPropertyPlaybackRate: rate,
         ]
         if let progress {

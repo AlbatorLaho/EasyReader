@@ -15,7 +15,7 @@ final class EasyReader: NSObject {
             if state == .stopped {
                 hasFinished = reachedEnd
                 reachedEnd = false
-                if !hasFinished || Defaults[.playWhenFinished] != .sameText { temporaryRate = nil }
+                if !hasFinished || Defaults[.playWhenFinished] != .sameText { speedChange = nil }
                 endRepeatingSkip()
                 readable?.endReading()
             }
@@ -31,9 +31,14 @@ final class EasyReader: NSObject {
     var textSelector: TextSelector? {
         didSet { forwardCache = nil }
     }
-    /// From the rate shortcuts and Now Playing, until reading stops; nil = the Speed setting.
-    var temporaryRate: Float?
-    var rate: Float { temporaryRate ?? Defaults[.speechRate] }
+    /// From the rate shortcuts and Now Playing, until reading stops; added to every voice's speed multiplier.
+    var speedChange: Float?
+    var rate: Float {
+        let rate = voiceSettings.rate
+        guard let speedChange else { return rate }
+        return SpeechRate.clamped(SpeechRate.rate(forMultiplier: SpeechRate.multiplier(forRate: rate) + speedChange))
+    }
+    var voiceSettings: VoiceSettings { .reading(textLanguage) }
     var readable: Readable? {
         didSet {
             guard readable !== oldValue else { return }
@@ -54,6 +59,8 @@ final class EasyReader: NSObject {
     private var lastSelection: Selection?
     // Before pronunciations are applied.
     private var readText: String?
+    /// Kept through text too short to tell.
+    private(set) var textLanguage: String?
     private var utteranceOffset = 0
     private(set) var spokenText: SpokenText?
     private var lastReadOffset: Int?
@@ -63,7 +70,7 @@ final class EasyReader: NSObject {
     private(set) var hasFinished = false {
         didSet {
             guard !hasFinished, oldValue, state == .stopped else { return }
-            if Defaults[.playWhenFinished] == .sameText { temporaryRate = nil }
+            if Defaults[.playWhenFinished] == .sameText { speedChange = nil }
             delegate?.easyReader(self, didChangeState: state)
         }
     }
@@ -114,11 +121,12 @@ final class EasyReader: NSObject {
         }
     }
 
-    /// The setting's own rate clears `temporaryRate`.
     func changeRate(to newRate: Float?) {
-        let newRate = newRate == Defaults[.speechRate] ? nil : newRate
-        guard newRate != temporaryRate else { return }
-        temporaryRate = newRate
+        let setting = voiceSettings.rate
+        let change = newRate.map { SpeechRate.multiplier(forRate: $0) - SpeechRate.multiplier(forRate: setting) }
+        let newChange = change.flatMap { abs($0) < 0.001 ? nil : $0 }
+        guard newChange != speedChange else { return }
+        speedChange = newChange
         if state == .reading { play(from: .word) }
     }
 
@@ -269,7 +277,7 @@ final class EasyReader: NSObject {
     }
 
     private func read(_ spoken: SpokenText, pausingFirst: Bool) {
-        let utterance = AVSpeechUtterance(spoken, rate: rate)
+        let utterance = AVSpeechUtterance(spoken, settings: voiceSettings, rate: rate)
         // Pause after selecting the next unit, so a stop after the unit doesn't wait for it.
         if pausingFirst { utterance.preUtteranceDelay = Defaults[.pauseBetweenUnits] }
         Log.speech.debug(
@@ -364,6 +372,7 @@ final class EasyReader: NSObject {
             Log.reader.debug("readSelection: no selected text")
             return false
         }
+        if Defaults[.voices].filter(\.enabled).count > 1, let language = Language.detect(in: selectedText) { textLanguage = language }
         let pronunciations = compiledPronunciations(with: readable?.appDomain)
         if !pronunciations.isEmpty {
             Log.reader.debug("applying \(pronunciations.count) pronunciation(s) for \(readable?.appDomain ?? "any app")")
@@ -523,8 +532,9 @@ extension EasyReader {
         }
         Log.reader.debug("start reading \(type(of: readable)) in \(readable.appDomain ?? "unknown app")")
         if state == .paused { state = .stopped }
-        if state == .reading { temporaryRate = nil }
+        if state == .reading { speedChange = nil }
         self.readable = readable
+        textLanguage = nil
         return play(from: .selection)
     }
 
@@ -664,11 +674,11 @@ extension EasyReader {
 }
 
 extension AVSpeechUtterance {
-    convenience init(_ spoken: SpokenText, rate: Float = Defaults[.speechRate]) {
+    convenience init(_ spoken: SpokenText, settings: VoiceSettings, rate: Float? = nil) {
         if spoken.hasPhonetics { self.init(attributedString: spoken.attributedText) } else { self.init(string: spoken.text) }
-        voice = Defaults[.speechVoice] ?? .system
-        volume = Defaults[.speechVolume]
-        self.rate = rate
-        pitchMultiplier = Defaults[.speechPitch]
+        voice = settings.speechVoice
+        volume = settings.volume
+        self.rate = rate ?? settings.rate
+        pitchMultiplier = settings.pitch
     }
 }

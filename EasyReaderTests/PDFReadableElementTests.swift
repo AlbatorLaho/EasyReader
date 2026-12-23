@@ -545,7 +545,7 @@ extension IntegrationTests {
             let text = try #require(readable.fullText)
             readable.selection = try Selection(of: "It runs on to the next page, where it ends.", in: text)
             let reader = makeReader()
-            Defaults[.speechRate] = AVSpeechUtteranceDefaultSpeechRate  // slow enough to see the pieces
+            mainVoice.rate = AVSpeechUtteranceDefaultSpeechRate  // slow enough to see the pieces
             let reading = recorder.expect(.reading)
             #expect(reader.start(reading: readable))
             try await reading.wait(timeout: 10)

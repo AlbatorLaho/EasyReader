@@ -47,10 +47,8 @@ extension Defaults.Keys {
     static let playWhenFinished = Key<NowPlayingManager.PlayWhenFinished>("PlayWhenFinished", default: .off, suite: .app)
     static let repeatingSkipInterval = Key<Double>("RepeatingSkipInterval", default: 0.25, suite: .app)
 
-    static let speechVoice = Key<AVSpeechSynthesisVoice?>("SpeechVoice", suite: .app)
-    static let speechVolume = Key<Float>("SpeechVolume", default: 1.0, suite: .app)
-    static let speechRate = Key<Float>("SpeechRate", default: AVSpeechUtteranceDefaultSpeechRate, suite: .app)
-    static let speechPitch = Key<Float>("SpeechPitch", default: 1.0, suite: .app)
+    /// Empty until changed: read `VoiceSettings.all`.
+    static let voices = Key<[VoiceSettings]>("Voices", default: [], suite: .app)
     static let speechStopBoundary = Key<EasyReader.StopBoundary>("SpeechStopBoundary", default: .immediate, suite: .app)
     static let pauseBetweenUnits = Key<Double>("PauseBetweenUnits", default: 0, suite: .app)
 
@@ -73,7 +71,7 @@ extension Defaults.Keys {
         .nowPlayingCenterIntegration, .playWhenFinished,
     ]
     static let readingTab: [Defaults.Keys] = [
-        .speechVoice, .speechVolume, .speechRate, .speechPitch, .selectionUnit, .speechStopBoundary, .resumeUnit, .pauseBetweenUnits,
+        .selectionUnit, .speechStopBoundary, .resumeUnit, .pauseBetweenUnits,
         .repeatingSkipInterval, .scrollSelectionIntoView, .scrollPadding, .scrollDuration, .cleanUpPDFText,
         .keepDisplayAwake,
     ]
@@ -94,10 +92,6 @@ extension KeyboardShortcuts.Name {
     ]
 }
 
-extension AVSpeechSynthesisVoice: Defaults.Serializable {
-    public static let bridge = AVSpeechSynthesisVoiceBridge()
-}
-
 extension AVSpeechSynthesisVoice {
     /// The Spoken Content voice, or the language's default. Looked up by name in case Apple removes the deprecated `NSSpeechSynthesizer`.
     static var system: AVSpeechSynthesisVoice? {
@@ -106,22 +100,16 @@ extension AVSpeechSynthesisVoice {
             ?? AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
     }
 
+    /// The Spoken Content voice if it speaks `language`, or the language's default.
+    static func system(for language: String) -> AVSpeechSynthesisVoice? {
+        let system = system
+        return system?.languageCode == language ? system : Language.defaultVoice(for: language) ?? system
+    }
+
+    var languageCode: String? { Locale(identifier: language).languageCode }
+
     /// `init(identifier:)` returns a default voice for an unknown identifier.
     static func installed(identifier: String) -> AVSpeechSynthesisVoice? {
         AVSpeechSynthesisVoice(identifier: identifier).flatMap { $0.identifier == identifier ? $0 : nil }
-    }
-}
-
-public struct AVSpeechSynthesisVoiceBridge: Defaults.Bridge, Sendable {
-    public typealias Value = AVSpeechSynthesisVoice
-    public typealias Serializable = String
-
-    public func serialize(_ value: Value?) -> Serializable? {
-        value?.identifier
-    }
-
-    public func deserialize(_ object: Serializable?) -> Value? {
-        guard let object else { return nil }
-        return AVSpeechSynthesisVoice.installed(identifier: object)
     }
 }

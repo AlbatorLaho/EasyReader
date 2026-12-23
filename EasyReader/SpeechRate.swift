@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// `AVSpeechUtterance.rate` (what `Defaults[.speechRate]` stores) ↔ speed multiplier (1 = default speed).
+/// `AVSpeechUtterance.rate` (what `VoiceSettings` stores) ↔ speed multiplier (1 = default speed).
 /// The rate isn't linear in speed. Measured with the default voice (other voices differ slightly):
 ///
 ///     rate   0.0  0.1  0.2  0.3  0.4  0.5  0.6  0.7  0.8  0.9  1.0

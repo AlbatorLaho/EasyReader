@@ -46,7 +46,7 @@ extension IntegrationTests {
             #expect(info?[MPMediaItemPropertyTitle] as? String == readable.title)
             #expect(
                 info?[MPNowPlayingInfoPropertyPlaybackRate] as? Float
-                    == SpeechRate.multiplier(forRate: Defaults[.speechRate])
+                    == SpeechRate.multiplier(forRate: mainVoice.rate)
             )
         }
 
@@ -119,10 +119,10 @@ extension IntegrationTests {
         }
 
         @Test func changePlaybackRateSetsClampedTemporaryRate() {
-            let setting = Defaults[.speechRate]
+            let setting = mainVoice.rate
             #expect(manager.perform(.changePlaybackRate(10)) == .success)
             #expect(reader.rate == AVSpeechUtteranceMaximumSpeechRate)
-            #expect(Defaults[.speechRate] == setting)
+            #expect(mainVoice.rate == setting)
         }
 
         /// Now Playing publishes `SpeechRate.multiplier(forRate:)`; the rate command must map it back.
@@ -134,7 +134,7 @@ extension IntegrationTests {
 
         /// Holding ⏭ skips on begin and every interval until the end event; slowest rate so units don't finish meanwhile.
         @Test func holdingNextSkipsRepeatedlyUntilReleased() async {
-            Defaults[.speechRate] = AVSpeechUtteranceMinimumSpeechRate
+            mainVoice.rate = AVSpeechUtteranceMinimumSpeechRate
             let readable = MockReadable(longText)
             reader.readable = readable
             Defaults[.repeatingSkipInterval] = 0.2
@@ -152,7 +152,7 @@ extension IntegrationTests {
         }
 
         @Test func stoppingEndsRepeatingSkip() async {
-            Defaults[.speechRate] = AVSpeechUtteranceMinimumSpeechRate
+            mainVoice.rate = AVSpeechUtteranceMinimumSpeechRate
             let readable = MockReadable(longText)
             reader.readable = readable
 
@@ -203,7 +203,7 @@ extension IntegrationTests {
             let rate: Float = 0.9
             reader.changeRate(to: rate)
             try await finish(MockReadable("One. Two."), recorder: recorder)
-            #expect(reader.temporaryRate == (setting == .sameText ? rate : nil))
+            #expect((reader.speedChange != nil) == (setting == .sameText))
         }
 
         @Test func rereadingKeepsTemporaryRateUntilStoppedOrOtherText() async throws {
@@ -214,17 +214,17 @@ extension IntegrationTests {
             try await finish(MockReadable("One. Two."), recorder: recorder)
             let finishedAgain = recorder.expect(.stopped)
             #expect(manager.perform(.play) == .success)
-            #expect(reader.currentUtterance?.rate == rate)
+            #expect(isClose(reader.currentUtterance?.rate ?? 0, rate))
             try await finishedAgain.wait(timeout: 15)
-            #expect(reader.temporaryRate == rate)
+            #expect(isClose(reader.rate, rate))
             #expect(reader.start(reading: MockReadable(longText)))
-            #expect(reader.currentUtterance?.rate == Defaults[.speechRate], "other text")
+            #expect(reader.currentUtterance?.rate == mainVoice.rate, "other text")
             reader.stop()
 
             reader.changeRate(to: rate)
             try await finish(MockReadable("One. Two."), recorder: recorder)
             #expect(reader.stop())
-            #expect(reader.temporaryRate == nil, "stopped after finishing")
+            #expect(reader.speedChange == nil, "stopped after finishing")
         }
 
         /// With "same app", play after finishing does nothing while another app is in front.

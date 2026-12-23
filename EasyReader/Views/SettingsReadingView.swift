@@ -2,10 +2,6 @@ import SwiftUI
 import Defaults
 
 struct SettingsReadingView: View {
-    @Default(.speechVoice) private var speechVoice
-    @Default(.speechVolume) private var speechVolume
-    @Default(.speechRate) private var speechRate
-    @Default(.speechPitch) private var speechPitch
     @Default(.selectionUnit) private var selectionUnit
     @Default(.speechStopBoundary) private var speechStopBoundary
     @Default(.resumeUnit) private var resumeUnit
@@ -19,69 +15,8 @@ struct SettingsReadingView: View {
 
     private var unit: String { selectionUnit == .paragraph ? "paragraph" : "sentence" }
 
-    private static var spokenContentPath: String {
-        if #available(macOS 13.0, *) { "System Settings → Accessibility → Spoken Content" } else { "System Preferences → Accessibility → Spoken Content" }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            GroupBox {
-                Form {
-                    VoicePicker(selection: $speechVoice)
-                        .fixedSize()
-                        .info(
-                            "The voice EasyReader reads with.",
-                            "System Voice should be the one set in \(Self.spokenContentPath). macOS doesn't offer a supported way to ask, so it may not always match.",
-                            "Changing the voice while reading restarts from the current word.",
-                            "For more voices (like the Enhanced and Premium ones), use the System Voice menu in Spoken Content: Manage Voices… (Customize… on older macOS)."
-                        )
-                        .formLabel(Text("Voice:"))
-
-                    SliderControls(value: $speechVolume, in: 0...1, step: 0.1, max: 1, format: .percent) {
-                        Text("Volume:")
-                    } minimumValueLabel: {
-                        Image(systemName: "speaker.fill")
-                    } maximumValueLabel: {
-                        Image(systemName: "speaker.wave.3.fill")
-                    }
-
-                    SliderControls(
-                        value: Binding(
-                            get: { SpeechRate.multiplier(forRate: speechRate) },
-                            set: { newValue in
-                                speechRate = SpeechRate.clamped(SpeechRate.rate(forMultiplier: newValue))
-                            }
-                        ), in: SpeechRate.minimumMultiplier...SpeechRate.maximumMultiplier, step: SpeechRate.step, max: 4, fractionDigits: 1...2
-                    ) {
-                        Text("Speed:")
-                    } minimumValueLabel: {
-                        Text("0.5×")
-                    } maximumValueLabel: {
-                        Text("4×")
-                    }
-                    .info(
-                        "How fast the voice talks; 1.0 is the voice's normal speed.",
-                        "1.0 is the voice's normal speed, 2.0 about twice as fast. Some voices run a little faster or slower than others.",
-                        "Changing it while reading restarts from the current word.",
-                        "The faster/slower shortcuts (General) and Now Playing change the speed until reading stops, without changing this setting. The normal speed shortcut goes back to it right away."
-                    )
-
-                    SliderControls(value: $speechPitch, in: 0.5...2, step: 0.1, min: 0.5, max: 2, fractionDigits: 1...1) {
-                        Text("Pitch:")
-                    } minimumValueLabel: {
-                        Text("0.5×")
-                    } maximumValueLabel: {
-                        Text("2×")
-                    }
-                    .info(
-                        "How high or low the voice sounds.",
-                        "1.0 is the voice's own pitch. Some voices change only a little, or not at all."
-                    )
-                }
-            } label: {
-                Label("Speech", systemImage: "waveform")
-            }
-
             GroupBox {
                 Form {
                     Picker("Read by:", selection: $selectionUnit) {

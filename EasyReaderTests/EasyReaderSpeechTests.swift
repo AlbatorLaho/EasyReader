@@ -393,6 +393,54 @@ extension IntegrationTests {
             #expect(reader.pronunciations(with: nil) == [any])
         }
 
+        @Test(
+            arguments: [
+                ("The kettle is on the stove.", "en-GB"), ("La tetera está en la cocina.", "es-ES"),
+                ("La théière est sur la table.", "en-GB"), ("42.", "en-GB"),
+            ])
+        func readsWithTheLanguagesVoice(text: String, voice: String) {
+            Defaults[.voices] = englishAndSpanish
+            #expect(reader.start(reading: MockReadable(text)))
+            #expect(reader.currentUtterance?.voice?.language == voice)
+        }
+
+        private var englishAndSpanish: [VoiceSettings] {
+            [
+                VoiceSettings(language: "en", voice: AVSpeechSynthesisVoice(language: "en-GB")?.identifier, volume: 0, rate: 0.6),
+                VoiceSettings(language: "es", voice: AVSpeechSynthesisVoice(language: "es-ES")?.identifier, volume: 0, rate: 0.5, pitch: 1.5),
+            ]
+        }
+
+        @Test func eachLanguageHasItsOwnSettings() {
+            Defaults[.voices] = englishAndSpanish
+            #expect(reader.start(reading: MockReadable("La tetera está en la cocina.\nThe kettle is on the stove.")))
+            #expect(reader.currentUtterance?.rate == 0.5)
+            #expect(reader.currentUtterance?.pitchMultiplier == 1.5)
+            reader.changeRate(to: SpeechRate.rate(forMultiplier: 1.5))
+            #expect(isClose(reader.rate, SpeechRate.rate(forMultiplier: 1.5)))
+            #expect(reader.skip(.forward))
+            #expect(isClose(reader.currentUtterance?.rate ?? 0, SpeechRate.rate(forMultiplier: 2.1)), "1.6× plus the same change")
+            #expect(reader.currentUtterance?.pitchMultiplier == 1)
+        }
+
+        @Test func disabledLanguageIsReadWithTheDefaultVoice() {
+            Defaults[.voices] = englishAndSpanish
+            Defaults[.voices][1].enabled = false
+            #expect(reader.start(reading: MockReadable("La tetera está en la cocina.")))
+            #expect(reader.currentUtterance?.voice?.language == "en-GB")
+        }
+
+        @Test func unclearTextKeepsTheVoice() async throws {
+            Defaults[.voices] = englishAndSpanish
+            #expect(reader.start(reading: MockReadable("La tetera está en la cocina.\nC. S. Lewis\nThe kettle is on the stove.")))
+            var voices = [reader.currentUtterance?.voice?.language]
+            for _ in 0..<2 {
+                #expect(reader.skip(.forward))
+                voices.append(reader.currentUtterance?.voice?.language)
+            }
+            #expect(voices == ["es-ES", "es-ES", "en-GB"])
+        }
+
         @Test func changedPronunciationsApplyAtOnce() {
             let first = Pronunciation(search: "a", replace: "b")
             Defaults[.pronunciations] = [first]
@@ -447,7 +495,7 @@ extension IntegrationTests {
         /// With the word boundary macOS reports the word it stops *before* as spoken, then `didFinish`: must not skip ahead.
         @Test func pauseInLastWordResumesSameSentence() async throws {
             Defaults[.speechStopBoundary] = .word
-            Defaults[.speechRate] = AVSpeechUtteranceDefaultSpeechRate
+            mainVoice.rate = AVSpeechUtteranceDefaultSpeechRate
             let readable = MockReadable("Alpha. Bravo.")
             let reading = recorder.expect(.reading)
             #expect(reader.start(reading: readable))
@@ -584,7 +632,7 @@ extension IntegrationTests {
 
         /// A held skip ends at the last unit: it doesn't skip on from a selection made there afterwards.
         @Test func failedSkipEndsRepeatingSkip() async throws {
-            Defaults[.speechRate] = AVSpeechUtteranceMinimumSpeechRate  // the last unit lasts while the test waits
+            mainVoice.rate = AVSpeechUtteranceMinimumSpeechRate  // the last unit lasts while the test waits
             Defaults[.repeatingSkipInterval] = 0.05
             let text = "One. Two. The last sentence takes a while to read."
             let readable = MockReadable(text)

@@ -59,8 +59,7 @@ extension View {
         } else {
             HStack(alignment: .firstTextBaseline) {
                 label
-                labelsHidden()
-                    .alignmentGuide(.controlAlignment) { $0[.leading] }
+                alignmentGuide(.controlAlignment) { $0[.leading] }
             }
             .alignmentGuide(.leading) { $0[.controlAlignment] }
         }

@@ -20,7 +20,15 @@ extension ReaderWindow {
 
         Numbers are fine on their own: 3 apples, 12.5 percent, 1,024 bytes, the year 1999, and 7:30 in the morning.
 
-        As reading moves down the page, the text scrolls along with it, so the sentence being read stays in view. Scrolling can be smooth or instant, and you can choose how much space to leave above the sentence.
+        Each language can have its own voice. Add Spanish, French and German in the Speech settings, and the next three paragraphs are each read with their own voice. If you don't, your default voice reads them instead.
+
+        Este párrafo está en español. Si añadiste este idioma, ahora lo lee una voz distinta, con su propia velocidad y su propio tono.
+
+        Ce paragraphe est en français. Si vous avez ajouté cette langue, une autre voix le lit maintenant, avec sa propre vitesse et son propre ton.
+
+        Dieser Absatz ist auf Deutsch. Wenn du diese Sprache hinzugefügt hast, liest ihn jetzt eine andere Stimme, mit eigener Geschwindigkeit und eigener Tonhöhe.
+
+        And this is English again. As reading moves down the page, the text scrolls along with it, so the sentence being read stays in view. Scrolling can be smooth or instant, and you can choose how much space to leave above the sentence.
 
         That's the end of the sample. Press Start to hear it again.
         """

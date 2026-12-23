@@ -32,7 +32,7 @@ enum Teardown {
         isRunningTest = true
         // Each test starts from the defaults (the in-memory store lasts the whole run), silent.
         Defaults.removeAll(suite: .app)
-        Defaults[.speechVolume] = 0
+        mainVoice.volume = 0
         // Window tests expect a regular app (Dock icon, activation), and closing Settings must not hide the host.
         Defaults[.appPresence] = .both
         NSApp.setActivationPolicy(.regular)
@@ -265,10 +265,16 @@ extension Selection {
 
 // MARK: - Readers, windows, AX
 
+@MainActor
+var mainVoice: VoiceSettings {
+    get { VoiceSettings.all[0] }
+    set { Defaults[.voices] = [newValue] + VoiceSettings.all.dropFirst() }
+}
+
 /// A silent reader (volume 0 from `Teardown.begin`, maximum rate) reporting to `recorder`; stopped at teardown (waiting for it with a recorder).
 @MainActor
 func makeSilentReader(recorder: StateRecorder? = nil, unit: Selection.Unit = .sentence) -> EasyReader {
-    Defaults[.speechRate] = AVSpeechUtteranceMaximumSpeechRate
+    mainVoice.rate = AVSpeechUtteranceMaximumSpeechRate
     let reader = EasyReader()
     reader.delegate = recorder
     reader.textSelector = NLTextSelector(unit: unit)

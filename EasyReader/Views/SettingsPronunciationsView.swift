@@ -229,7 +229,7 @@ struct SettingsPronunciationsView: View {
 
     private static func speak(_ spoken: SpokenText) {
         previewSynthesizer.stopSpeaking(at: .immediate)
-        previewSynthesizer.speak(AVSpeechUtterance(spoken))
+        previewSynthesizer.speak(AVSpeechUtterance(spoken, settings: .reading(nil)))
     }
 
     private struct ImportResult: Identifiable {

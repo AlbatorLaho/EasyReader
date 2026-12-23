@@ -211,15 +211,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         settingsLoops = [
             Task { [weak self] in
-                var settingRate = Defaults[.speechRate]
-                for await _ in Defaults.updates([.speechVoice, .speechVolume, .speechRate, .speechPitch], initial: false) {
+                var voices = VoiceSettings.all
+                for await stored in Defaults.updates(.voices, initial: false) {
                     guard let self else { return }
                     Log.settings.debug("speech settings changed (state \(easyReader.state))")
-                    if Defaults[.speechRate] != settingRate {
-                        settingRate = Defaults[.speechRate]
-                        easyReader.temporaryRate = nil
+                    let old = voices
+                    voices = VoiceSettings.all(stored: stored)
+                    if voices.contains(where: { voice in old.contains { $0.id == voice.id && $0.rate != voice.rate } }) {
+                        easyReader.speedChange = nil
                     }
-                    guard easyReader.state == .reading else { continue }
+                    let language = easyReader.textLanguage
+                    guard easyReader.state == .reading, VoiceSettings.reading(language, in: voices) != .reading(language, in: old) else { continue }
                     easyReader.play(from: .word)
                 }
             },

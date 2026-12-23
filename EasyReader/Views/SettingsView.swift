@@ -9,6 +9,9 @@ struct SettingsView: View {
             SettingsTab("Reading", systemImage: "book.fill") {
                 SettingsReadingView()
             }
+            SettingsTab("Speech", systemImage: "waveform") {
+                SettingsSpeechView()
+            }
             SettingsTab("Pronunciations", systemImage: "character.bubble.fill") {
                 SettingsPronunciationsView()
                     .frame(height: 520)

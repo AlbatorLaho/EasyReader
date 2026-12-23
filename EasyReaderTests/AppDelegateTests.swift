@@ -12,8 +12,8 @@ extension IntegrationTests {
         private let recorder = StateRecorder()
 
         init() {
-            Defaults[.speechRate] = AVSpeechUtteranceMaximumSpeechRate
-            Defaults[.speechPitch] = 1
+            mainVoice.rate = AVSpeechUtteranceMaximumSpeechRate
+            mainVoice.pitch = 1
         }
 
         private func launch() async -> AppDelegate {
@@ -267,22 +267,32 @@ extension IntegrationTests {
             let app = await launch()
             _ = try await startReading(app.easyReader)
             let restarted = recorder.expectUtteranceStart()
-            Defaults[.speechPitch] = 1.2
+            mainVoice.pitch = 1.2
             try await restarted.wait(timeout: 5)
+        }
+
+        @Test func otherVoicesSettingChangeDoesNotRestartReading() async throws {
+            Defaults[.voices] = [mainVoice, VoiceSettings(language: "es", volume: 0)]
+            let app = await launch()
+            _ = try await startReading(app.easyReader)
+            let utterance = app.easyReader.currentUtterance
+            Defaults[.voices][1].pitch = 1.2
+            await settle(0.3)
+            #expect(app.easyReader.currentUtterance === utterance)
         }
 
         /// A change while not reading must not end the speech-settings loop.
         @Test func speechSettingChangeWhileStoppedStillRestartsLater() async throws {
             let app = await launch()
-            Defaults[.speechPitch] = 1.1  // while stopped
+            mainVoice.pitch = 1.1  // while stopped
             await settle(0.3)  // the loop sees it
             _ = try await startReading(app.easyReader)
             let restarted = recorder.expectUtteranceStart()
-            Defaults[.speechPitch] = 1.2
+            mainVoice.pitch = 1.2
             try await restarted.wait(timeout: 5)
         }
 
-        @Test func speedSettingChangeEndsTemporaryRate() async throws {
+        @Test func speedSettingChangeEndsSpeedChange() async throws {
             let app = await launch()
             let reader: EasyReader = app.easyReader
             _ = try await startReading(reader)
@@ -290,16 +300,16 @@ extension IntegrationTests {
             reader.changeRate(to: AVSpeechUtteranceDefaultSpeechRate)
             try await restarted.wait(timeout: 5)
             #expect(reader.currentUtterance?.rate == AVSpeechUtteranceDefaultSpeechRate)
-            #expect(Defaults[.speechRate] == AVSpeechUtteranceMaximumSpeechRate, "setting unchanged")
+            #expect(mainVoice.rate == AVSpeechUtteranceMaximumSpeechRate, "setting unchanged")
 
             let restartedAgain = recorder.expectUtteranceStart()
-            Defaults[.speechRate] = 0.9
+            mainVoice.rate = 0.9
             try await restartedAgain.wait(timeout: 5)
-            #expect(reader.temporaryRate == nil)
+            #expect(reader.speedChange == nil)
             #expect(reader.currentUtterance?.rate == 0.9)
         }
 
-        @Test func temporaryRateLastsUntilReadingStops() async throws {
+        @Test func speedChangeLastsUntilReadingStops() async throws {
             let app = await launch()
             let reader: EasyReader = app.easyReader
             reader.changeRate(to: AVSpeechUtteranceDefaultSpeechRate)
@@ -308,26 +318,26 @@ extension IntegrationTests {
             let paused = recorder.expect(.paused)
             reader.pause()
             try await paused.wait(timeout: 5)
-            #expect(reader.temporaryRate == AVSpeechUtteranceDefaultSpeechRate)
+            #expect(reader.rate == AVSpeechUtteranceDefaultSpeechRate)
             reader.stop()
-            #expect(reader.temporaryRate == nil)
+            #expect(reader.speedChange == nil)
 
             _ = try await startReading(reader)
             reader.changeRate(to: AVSpeechUtteranceDefaultSpeechRate)
             reader.start(reading: MockReadable(longText))
-            #expect(reader.temporaryRate == nil, "reading something else")
+            #expect(reader.speedChange == nil, "reading something else")
         }
 
-        @Test func changingRateToSettingLeavesNoTemporaryRate() async {
+        @Test func changingRateToSettingLeavesNoSpeedChange() async {
             let app = await launch()
             let reader: EasyReader = app.easyReader
             reader.changeRate(to: AVSpeechUtteranceDefaultSpeechRate)
-            #expect(reader.temporaryRate == AVSpeechUtteranceDefaultSpeechRate)
+            #expect(reader.rate == AVSpeechUtteranceDefaultSpeechRate)
             reader.changeRate(to: nil)
-            #expect(reader.temporaryRate == nil)
-            #expect(reader.rate == Defaults[.speechRate])
-            reader.changeRate(to: Defaults[.speechRate])
-            #expect(reader.temporaryRate == nil)
+            #expect(reader.speedChange == nil)
+            #expect(reader.rate == mainVoice.rate)
+            reader.changeRate(to: mainVoice.rate)
+            #expect(reader.speedChange == nil)
         }
     }
 }
