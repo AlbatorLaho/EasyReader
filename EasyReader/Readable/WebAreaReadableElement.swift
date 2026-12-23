@@ -31,6 +31,7 @@ final class WebAreaReadableElement: ReadableElement {
     private var appFlagsWatch: Task<Void, Never>?
 
     private lazy var isChromium = handle.attributeNames.contains("ChromeAXNodeId")
+    private lazy var isFirefox = handle.parameterizedAttributeNames.contains("AXStartTextMarkerForTextMarkerRange")
     private lazy var scrollArea = try? handle.parent(with: .scrollArea)
     private lazy var window = try? handle.attribute(.window)
     // WebKit only: Chromium exposes no scroll bars.
@@ -677,6 +678,7 @@ final class WebAreaReadableElement: ReadableElement {
 
     // Needs web-area-anchored markers (leaf ones stop at the leaf); located by text near index + learned drift.
     override func textBlock(containing offset: Int) -> Selection? {
+        if isFirefox { return firefoxParagraph(containing: offset) }
         guard var block = paragraph(containing: offset) else { return nil }
         // Chromium splits a paragraph at a floated page number.
         for _ in 0..<4 {
@@ -701,6 +703,31 @@ final class WebAreaReadableElement: ReadableElement {
             block = Selection(previous.lowerBound..<block.upperBound)
         }
         return block
+    }
+
+    private func firefoxParagraph(containing offset: Int) -> Selection? {
+        guard let text = fullText, let marker = marker(at: offset, in: text) else { return nil }
+        func block(_ range: AXTextMarkerRange?) -> Selection? {
+            guard let range, let start = range.start, let string = try? handle.attribute(.stringForTextMarkerRange, for: range),
+                let measured = self.offset(of: start, in: text, near: offset),
+                // A bullet can be in the string but before the start marker.
+                let lower = Self.nearestOccurrence(of: string, to: measured, in: text, within: 16)
+            else { return nil }
+            let block = Selection(lower..<lower + string.utf16.count)
+            return block.lowerBound <= offset && offset < block.upperBound ? block : nil
+        }
+        // No marker sits before a list item's bullet: the nearest one ends the previous paragraph.
+        let next = try? handle.attribute(.nextTextMarkerForTextMarker, for: marker)
+        let markers = [marker, next].compactMap { $0 }
+        for marker in markers {
+            if let found = block(try? handle.attribute(.paragraphTextMarkerRangeForTextMarker, for: marker)) { return found }
+        }
+        // Text after a nested block reports the paragraph after it.
+        for marker in markers {
+            guard let element = try? handle.attribute(.uiElementForTextMarker, for: marker) else { continue }
+            if let found = block(try? handle.attribute(.textMarkerRangeForUIElement, for: element)) { return found }
+        }
+        return nil
     }
 
     private func isListMarkerOnly(_ block: Selection) -> Bool {
