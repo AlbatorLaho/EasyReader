@@ -395,6 +395,32 @@ extension IntegrationTests {
             #expect(found == url)
         }
 
+        @Test(
+            arguments: [
+                ("https://example.com/page", true), (" https://example.com/page\n", true), ("example.com", false),
+                ("See https://example.com/page", false), ("ftp://example.com", false),
+            ])
+        func addressAsTextIsAPage(string: String, isPage: Bool) throws {
+            let pasteboard = uniquePasteboard()
+            pasteboard.setString(string, forType: .string)
+            switch try #require(ReaderWindow.content(of: pasteboard, allowText: true)) {
+                case .url(let url): #expect(isPage && url.absoluteString == "https://example.com/page")
+                case .text: #expect(!isPage)
+            }
+        }
+
+        @Test func readsAddressOfWebLocationFile() throws {
+            let url = directory.appendingPathComponent("Page.webloc")
+            try PropertyListSerialization.data(fromPropertyList: ["URL": "https://example.com/page"], format: .binary, options: 0).write(to: url)
+            #expect(ReaderWindow.webLocation(at: url)?.absoluteString == "https://example.com/page")
+            let pasteboard = uniquePasteboard()
+            pasteboard.writeObjects([url as NSURL])
+            guard case .url = ReaderWindow.content(of: pasteboard, allowText: true) else {
+                Issue.record("web location not taken")
+                return
+            }
+        }
+
         /// An unsupported file isn't read as text (its path, which a drag may carry as a string).
         @Test func unsupportedFileIsNotReaderContent() throws {
             let url = directory.appendingPathComponent("Archive.zip")

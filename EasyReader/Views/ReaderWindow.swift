@@ -31,7 +31,8 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
 
     static let contentTypes: [UTType] =
         [.text, .rtfd, .flatRTFD, .webArchive, .pdf]
-        + ["org.openxmlformats.wordprocessingml.document", "com.microsoft.word.doc", "org.oasis-open.opendocument.text"].compactMap(UTType.init)
+        + ["com.apple.web-internet-location", "org.openxmlformats.wordprocessingml.document", "com.microsoft.word.doc", "org.oasis-open.opendocument.text"]
+        .compactMap(UTType.init)
 
     private override init() {
         let scrollView = ReaderTextView.scrollableTextView()
@@ -222,6 +223,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
 
     /// Loads a file or web page and shows it, presenting any error; web pages show progress in the window meanwhile.
     func open(_ url: URL, thenRead: Bool = false) {
+        let url = Self.webLocation(at: url) ?? url
         loadTask?.cancel()
         let previousTitle = window.title
         let isPage = Self.loadsAsPage(url)
@@ -570,8 +572,20 @@ final class ReaderWindow: NSObject, NSWindowDelegate {
         let text =
             pasteboard.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) }
             ?? pasteboard.string(forType: .string).map(plainText)
-        guard let text, !text.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard let text else { return nil }
+        let string = text.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !string.isEmpty else { return nil }
+        // The Dock passes a dropped link on as text.
+        if string.contains("://"), !string.contains(where: \.isWhitespace), let url = webURL(string) { return .url(url) }
         return .text(text)
+    }
+
+    /// The address in a `.webloc` file.
+    nonisolated static func webLocation(at url: URL) -> URL? {
+        guard url.isFileURL, url.pathExtension.lowercased() == "webloc", let data = try? Data(contentsOf: url),
+            let contents = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return nil }
+        return (contents["URL"] as? String).flatMap(webURL)
     }
 
     /// Hands a dropped file or web link to `onDrop`; nil for other drops.
