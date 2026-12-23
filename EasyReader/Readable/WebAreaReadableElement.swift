@@ -5,12 +5,18 @@ final class WebAreaReadableElement: ReadableElement {
     // Browsers' selection reports can't be read back (Chromium ignores sets, Safari lags): track it ourselves.
     private var trackedSelection: Selection?
     private var trackedText: String?
-    // Reports that aren't a user selection: the one when tracking began and the one right after our last set.
+    // Reports that aren't a user selection: the one when tracking began and those right after our last set.
     private var baseline: Report?
-    private var reportAfterSet: Report?
+    private var reportsAfterSet: [Report] = []
+    // Chromium reports our sets ~0.1 s late.
+    private var recentSets: [Report] = []
+    private var lastSet = Date.distantPast
+    /// The web area we last selected in: a frame's or the page's.
+    private lazy var selectionArea = handle
     // While reading, a report counts only after `AXSelectedTextChanged` (no observer: `isUnchanged` guesses).
     private var selectionObserver: AXNotificationObserver?
     private var selectionChanged = false
+    private var lastChange = Date.distantPast
 
     struct Report {
         let selection: Selection
@@ -44,6 +50,12 @@ final class WebAreaReadableElement: ReadableElement {
         }
         return nil
     }()
+    /// Chromium finds a frame's paragraphs only through the page around it.
+    private lazy var outermostArea: AXElement = {
+        var area = handle
+        while let outer = try? area.parent(with: .webArea) { area = outer }
+        return area
+    }()
     /// Chromium with chrome://flags/#enable-accessibility-text-operation.
     private(set) lazy var canSelectByTextOperation =
         isChromium && handle.parameterizedAttributeNames.contains(AXParameterizedAttribute<AXTextOperation, AXAnyValue>.textOperation.name)
@@ -54,7 +66,7 @@ final class WebAreaReadableElement: ReadableElement {
     /// What the overlay highlights (Chromium), while the browser is frontmost.
     private(set) var highlighted: Selection?
     // Measuring a report costs O(offset): reuse it while range and text are unchanged.
-    private var lastReport: (range: AXTextMarkerRange, text: String, report: Report)?
+    private var lastReports: [(range: AXTextMarkerRange, text: String, report: Report)] = []
     // Chromium: where `PageLeaves` lookups start.
     private var reportedLeaf: AXElement?
     /// The text offset minus the `AXIndexForTextMarker` index near the last paragraph (Chromium) or marker found.
@@ -73,8 +85,12 @@ final class WebAreaReadableElement: ReadableElement {
     private func observeSelection() {
         guard selectionObserver == nil, let pid = try? handle.pid() else { return }
         do {
-            let observer = try AXNotificationObserver(pid: pid) { [weak self] _, _ in self?.selectionChanged = true }
+            let observer = try AXNotificationObserver(pid: pid) { [weak self] _, _ in
+                self?.selectionChanged = true
+                self?.lastChange = Date()
+            }
             try observer.add(.selectedTextChanged, for: handle)
+            if selectionArea != handle { try? observer.add(.selectedTextChanged, for: selectionArea) }
             selectionObserver = observer
         } catch {
             Log.accessibility.error("Unable to observe web page selection changes: \(error)")
@@ -141,7 +157,8 @@ final class WebAreaReadableElement: ReadableElement {
             guard let text = fullText else { return nil }
             if var tracked = trackedSelection {
                 if let trackedText, trackedText != text {
-                    tracked = Self.locate(tracked.substring(of: trackedText), near: tracked.lowerBound, in: text, tolerance: 64)
+                    tracked = Self.relocate(tracked, from: trackedText, to: text)
+                    relocateReports(from: trackedText, to: text)
                     Log.accessibility.debug("web area: page text changed; selection moved to \(tracked)")
                     track(tracked, in: text)
                 }
@@ -149,14 +166,15 @@ final class WebAreaReadableElement: ReadableElement {
                     guard selectionChanged else { return tracked }
                     selectionChanged = false
                 }
-                guard let reported = report(in: text), !isUnchanged(reported, tracked: tracked, in: text) else { return tracked }
+                let reports = reports(in: text)
+                guard let reported = reports.first(where: { !isUnchanged($0, tracked: tracked, in: text) }) else { return tracked }
                 Log.accessibility.debug("web area: browser selection changed to \(reported.selection)")
                 highlight(nil)
+                follow(reported, in: text)
+                return reported.selection
             }
             if let reported = report(in: text) {
-                track(reported.selection, in: text)
-                baseline = reported
-                reportAfterSet = nil
+                follow(reported, in: text)
                 return reported.selection
             }
             var start = max(visibleStartOffset(in: text) ?? 0, content(in: text)?.lowerBound ?? 0)
@@ -169,6 +187,8 @@ final class WebAreaReadableElement: ReadableElement {
             guard let newValue, let text = fullText else { return }
             if trackedSelection == nil { baseline = report(in: text) }
             track(newValue, in: text)
+            recentSets = recentSets.suffix(2) + [ownReport(of: newValue, in: text)]
+            lastSet = Date()
             if isChromium {
                 if canSelectByTextOperation, select(newValue, in: text) {
                     highlight(nil)
@@ -177,7 +197,7 @@ final class WebAreaReadableElement: ReadableElement {
                     _ = leaves(for: text)
                     highlight(newValue.isEmpty ? nil : newValue)
                 }
-                reportAfterSet = report(in: text)
+                reportsAfterSet = reports(in: text)
                 return
             }
             guard let range = markerRange(for: newValue, in: text) else {
@@ -189,7 +209,7 @@ final class WebAreaReadableElement: ReadableElement {
             } catch {
                 Log.accessibility.debug("web area: setting selection failed: \(error)")
             }
-            reportAfterSet = report(in: text)
+            reportsAfterSet = reports(in: text)
         }
     }
 
@@ -198,12 +218,44 @@ final class WebAreaReadableElement: ReadableElement {
         trackedText = text
     }
 
+    private func follow(_ reported: Report, in text: String) {
+        track(reported.selection, in: text)
+        baseline = reported
+        reportsAfterSet = selectionArea == handle ? [] : reports(in: text)
+        recentSets = []
+    }
+
+    private func ownReport(of selection: Selection, in text: String) -> Report {
+        let set = Self.trimmingTrailingWhitespace(selection, in: text)
+        return Report(selection: set, string: set.substring(of: text))
+    }
+
+    private func relocateReports(from old: String, to new: String) {
+        func moved(_ report: Report) -> Report {
+            Report(selection: Self.relocate(report.selection, from: old, to: new), string: report.string)
+        }
+        baseline = baseline.map(moved)
+        reportsAfterSet = reportsAfterSet.map(moved)
+        recentSets = recentSets.map(moved)
+    }
+
     /// Whether `reported` isn't a selection by the user.
     private func isUnchanged(_ reported: Report, tracked: Selection, in text: String) -> Bool {
-        let set = Self.trimmingTrailingWhitespace(tracked, in: text)
-        let tracked = Report(selection: set, string: set.substring(of: text))
-        if selectionObserver != nil { return Self.isOwn(reported, known: [reportAfterSet].compactMap { $0 }, tracked: tracked) }
-        return Self.isUnchanged(reported, known: [baseline, reportAfterSet].compactMap { $0 }, tracked: tracked)
+        let tracked = ownReport(of: tracked, in: text)
+        if canSelectByTextOperation, selectionObserver != nil, lastChange.timeIntervalSince(lastSet) < 0.5 {
+            // Pages can refuse part of a selection, or collapse it.
+            let (unit, position) = (tracked.selection, reported.selection)
+            func isCollapsed(_ set: Selection) -> Bool {
+                position.isEmpty && (position.lowerBound == set.lowerBound || position.lowerBound == set.upperBound)
+            }
+            if recentSets.contains(where: { reported.matches($0) || isCollapsed($0.selection) }) { return true }
+            if unit.lowerBound <= position.lowerBound, position.upperBound <= unit.upperBound {
+                reportsAfterSet.append(reported)
+                return true
+            }
+        }
+        if selectionObserver != nil { return Self.isOwn(reported, known: reportsAfterSet, tracked: tracked) }
+        return Self.isUnchanged(reported, known: [baseline].compactMap { $0 } + reportsAfterSet, tracked: tracked)
     }
 
     /// A known report or the tracked unit (same text within 64 chars).
@@ -218,17 +270,23 @@ final class WebAreaReadableElement: ReadableElement {
         return other.lowerBound < tracked.selection.upperBound && tracked.selection.lowerBound < other.upperBound
     }
 
+    private func report(in text: String) -> Report? { report(of: handle, in: text) }
+
+    private func reports(in text: String) -> [Report] {
+        (selectionArea == handle ? [handle] : [selectionArea, handle]).compactMap { report(of: $0, in: text) }
+    }
+
     // Located by start + selected string: offsets at node boundaries can be off by a collapsed space.
-    private func report(in text: String) -> Report? {
-        guard let range = try? handle.attribute(.selectedTextMarkerRange) else { return nil }
-        if let lastReport, lastReport.text == text, lastReport.range == range { return lastReport.report }
+    private func report(of area: AXElement, in text: String) -> Report? {
+        guard let range = try? area.attribute(.selectedTextMarkerRange) else { return nil }
+        if let last = lastReports.first(where: { $0.text == text && $0.range == range }) { return last.report }
         guard let start = range.start else { return nil }
         let leaf = isChromium ? try? handle.attribute(.uiElementForTextMarker, for: start) : nil
         guard let lower = leafOffset(of: start, in: leaf, text: text) ?? offset(of: start, in: text, near: trackedSelection?.lowerBound),
             let selected = try? handle.attribute(.stringForTextMarkerRange, for: range)
         else { return nil }
         let report = Report(selection: Self.locate(selected, near: lower, in: text), string: selected)
-        lastReport = (range, text, report)
+        lastReports = lastReports.suffix(1) + [(range, text, report)]
         if let leaf { reportedLeaf = leaf }
         return report
     }
@@ -461,6 +519,28 @@ final class WebAreaReadableElement: ReadableElement {
         return Selection(offset..<min(offset + length, count))
     }
 
+    nonisolated static func relocate(_ selection: Selection, from old: String, to new: String) -> Selection {
+        let oldText = Array(old.utf16)
+        let newText = Array(new.utf16)
+        let suffix = zip(oldText.reversed(), newText.reversed()).prefix { $0 == $1 }.count
+        if selection.lowerBound >= oldText.count - suffix {
+            let shift = newText.count - oldText.count
+            if selection.lowerBound + shift >= 0 { return Selection(selection.lowerBound + shift..<selection.upperBound + shift) }
+        }
+        let prefix = zip(oldText, newText).prefix { $0 == $1 }.count
+        if selection.upperBound <= prefix { return selection }
+        // Changes on both sides: by the text after it, too.
+        let string = selection.substring(of: old)
+        for length in [40, 20, 8, 0] {
+            let end = min(selection.upperBound + length, oldText.count)
+            let following = Selection(selection.lowerBound..<end).substring(of: old)
+            if !following.isEmpty, let start = nearestOccurrence(of: following, to: selection.lowerBound, in: new, within: newText.count) {
+                return Selection(start..<start + string.utf16.count)
+            }
+        }
+        return locate(string, near: selection.lowerBound, in: new, tolerance: 64)
+    }
+
     // MARK: Main content
 
     override var contentStart: Int { fullText.flatMap { content(in: $0)?.lowerBound } ?? 0 }
@@ -499,7 +579,8 @@ final class WebAreaReadableElement: ReadableElement {
             ?? elements(.article).first { subrole($0) == "AXDocumentArticle" && hasContent($0) }
         let navigation = landmarks.filter { $0.subrole == "AXLandmarkNavigation" }.compactMap { range(of: $0.element) }
         let content =
-            main.flatMap(range(of:))
+            (isChromium && outermostArea != handle ? range(of: handle) : nil)
+            ?? main.flatMap(range(of:))
             ?? Self.trimming(landmarks.filter { Self.surroundingSubroles.contains($0.subrole ?? "") }.compactMap { range(of: $0.element) }, from: text)
         Log.accessibility.debug("web area: main content at \(content.map { "\($0)" } ?? "none"), navigation at \(navigation)")
         cachedContent = (text, (content, navigation))
@@ -592,6 +673,13 @@ final class WebAreaReadableElement: ReadableElement {
             Log.accessibility.debug("web area: no leaf markers for \(selection)")
             return false
         }
+        guard let area = try? first.leaf.element.parent(with: .webArea),
+            last.leaf.index == first.leaf.index || (try? last.leaf.element.parent(with: .webArea)) == area
+        else { return false }
+        if area != selectionArea {
+            selectionArea = area
+            if area != handle { try? selectionObserver?.add(.selectedTextChanged, for: area) }
+        }
         // Selects more than the unit (list markers): collapse it and let the overlay show the unit.
         if let selected = try? handle.attribute(.stringForTextMarkerRange, for: range),
             !Self.covers(selection.substring(of: text), selected)
@@ -614,10 +702,11 @@ final class WebAreaReadableElement: ReadableElement {
         return selected == expected || (!selected.isEmpty && expected.contains(selected))
     }
 
+    // Through the page, selecting in a frame does nothing (but succeeds).
     private func textOperationSelect(_ range: AXTextMarkerRange?) -> Bool {
         guard let range else { return false }
         do {
-            guard try handle.attribute(.textOperation, for: .select(range)) != nil else {
+            guard try selectionArea.attribute(.textOperation, for: .select(range)) != nil else {
                 Log.accessibility.debug("web area: AXTextOperation unsupported or no result")
                 return false
             }
@@ -700,7 +789,7 @@ final class WebAreaReadableElement: ReadableElement {
     // Needs web-area-anchored markers (leaf ones stop at the leaf); located by text near index + learned drift.
     override func textBlock(containing offset: Int) -> Selection? {
         if isFirefox { return firefoxParagraph(containing: offset) }
-        guard var block = paragraph(containing: offset) else { return nil }
+        guard var block = paragraph(containing: offset) ?? leafParagraph(containing: offset) else { return nil }
         // Chromium splits a paragraph at a floated page number.
         for _ in 0..<4 {
             guard let number = generatedLeaf(at: block.upperBound),
@@ -751,6 +840,25 @@ final class WebAreaReadableElement: ReadableElement {
         return nil
     }
 
+    /// Where the index leads to no paragraph (the end of a frame): from the leaf there, or the text between two leaves.
+    private func leafParagraph(containing offset: Int) -> Selection? {
+        guard isChromium, let text = fullText, let leaves = leaves(for: text), let leaf = leaves.leaf(containing: offset) else { return nil }
+        guard leaf.range.lowerBound <= offset else {
+            let previous = leaf.index > 0 ? leaves.leaf(at: leaf.index - 1)?.range.upperBound : 0
+            return previous.flatMap { $0 <= offset ? Selection($0..<leaf.range.lowerBound) : nil }
+        }
+        guard offset < leaf.range.upperBound else { return Selection(leaf.range.upperBound..<text.utf16.count) }
+        if let start = (try? outermostArea.attribute(.textMarkerRangeForUIElement, for: leaf.element))?.start,
+            let paragraph = try? outermostArea.attribute(.paragraphTextMarkerRangeForTextMarker, for: start),
+            let string = try? outermostArea.attribute(.stringForTextMarkerRange, for: paragraph),
+            let found = Self.nearestOccurrence(of: string, to: leaf.range.lowerBound, in: text),
+            found <= offset, offset < found + string.utf16.count
+        {
+            return leaves.itemPart(of: Selection(found..<found + string.utf16.count), containing: offset)
+        }
+        return leaf.range
+    }
+
     private func isListMarkerOnly(_ block: Selection) -> Bool {
         guard let text = fullText, let parts = leafParts(in: block, text: text), !parts.isEmpty else { return false }
         return parts.allSatisfy { isListMarker($0.leaf.element) }
@@ -775,11 +883,11 @@ final class WebAreaReadableElement: ReadableElement {
         var before: (block: Selection, indices: Range<Int>)?
         var after: (block: Selection, indices: Range<Int>)?
         for _ in 0..<8 {
-            guard let marker = try? handle.attribute(.textMarkerForIndex, for: max(0, guess)),
-                let paragraph = try? handle.attribute(.paragraphTextMarkerRangeForTextMarker, for: marker),
-                let string = try? handle.attribute(.stringForTextMarkerRange, for: paragraph), !string.isEmpty,
+            guard let marker = try? outermostArea.attribute(.textMarkerForIndex, for: max(0, guess)),
+                let paragraph = try? outermostArea.attribute(.paragraphTextMarkerRangeForTextMarker, for: marker),
+                let string = try? outermostArea.attribute(.stringForTextMarkerRange, for: paragraph), !string.isEmpty,
                 let start = paragraph.start,
-                let index = try? handle.attribute(.indexForTextMarker, for: start),
+                let index = try? outermostArea.attribute(.indexForTextMarker, for: start),
                 let found = Self.nearestOccurrence(of: string, to: index + indexDrift, in: text)
             else { return nil }
             indexDrift = found - index

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import EasyReader
@@ -37,6 +38,25 @@ struct WebAreaReadableElementLogicTests {
     @Test func locatesWithoutTolerance() {
         #expect(WebAreaReadableElement.locate("bold", near: 10, in: "Second  bold text", tolerance: 0) == Selection(10..<14))
     }
+
+    @Test(arguments: [
+        ("List. ", "", "", ""), ("", "", "", " More."), ("List. ", "", "New one. ", " More."), ("Old list. ", "Old end.", "", ""),
+        (String(repeating: "Item. ", count: 200), "", "", ""),
+    ])
+    func relocatesUnitWhenPageChanges(before: String, after: String, newBefore: String, newAfter: String) {
+        let old = before + "First cup. Second cup." + after
+        for new in [newBefore + before + "First cup. Second cup." + newAfter, newBefore + "First cup. Second cup." + newAfter] {
+            for unit in ["First cup.", "Second cup."] {
+                let range = (old as NSString).range(of: unit)
+                let expected = (new as NSString).range(of: unit).location
+                let moved = WebAreaReadableElement.relocate(Selection(range.location..<range.location + range.length), from: old, to: new)
+                #expect(moved == Selection(expected..<expected + range.length))
+                let caret = WebAreaReadableElement.relocate(Selection(range.location..<range.location), from: old, to: new)
+                #expect(caret == Selection(expected..<expected))
+            }
+        }
+    }
+
     /// A marker measured from an anchor: the text between them sits right after or before the anchor.
     @Test(
         arguments: [

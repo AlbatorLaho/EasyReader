@@ -32,6 +32,8 @@ enum TestBrowser {
             "--user-data-dir=\(profile.path)", "--no-first-run", "--no-default-browser-check", "--disable-sync",
             // Otherwise the browser asks for the login keychain password (for "Chromium Safe Storage").
             "--use-mock-keychain", "--password-store=basic",
+            // Covered windows are throttled otherwise.
+            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
             "--window-position=100,100", "--window-size=900,700",
         ]
         if !features.isEmpty { arguments += ["--enable-features=\(features.joined(separator: ","))"] }
@@ -399,6 +401,71 @@ extension IntegrationTests {
             let stopped = recorder.expect(.stopped)
             reader.stop()
             try await stopped.wait(timeout: 5)
+        }
+    }
+
+    @MainActor
+    @Suite(
+        .axTrusted,
+        .enabled(if: TestBrowser.isAvailable, "needs Playwright's Chromium: npx playwright install chromium")
+    )
+    struct ChromiumLayoutTests {
+        /// A message in a frame: the frame's web area has the whole page's text.
+        @Test func readsFrame() async throws {
+            let browser = try TestBrowser.launchTestPage(
+                html: """
+                    <!doctype html><title>Frame</title><nav><a href="#1">Inbox</a></nav><h2>Kettle news</h2>
+                    <iframe sandbox srcdoc="<h1>All about tea</h1><p>First cup</p><p>Second cup. It is hot</p>"></iframe>
+                    <p>The end of the test page.</p>
+                    """)
+            let page = try await TestBrowser.readable(in: browser)
+            var found: AXElement?
+            try await waitUntil(timeout: 10, "frame") {
+                found = findElement(role: .webArea, in: page.handle) { $0 != page.handle }
+                return found != nil && page.fullText?.contains("It is hot") == true
+            }
+            let frame = try #require(try found?.readableElement() as? WebAreaReadableElement)
+            let text = try #require(frame.fullText)
+            #expect(frame.contentStart == (try Selection(of: "All about tea", in: text)).lowerBound)
+            #expect(frame.contentEnd == (try Selection(of: "It is hot", in: text)).upperBound)
+            for block in ["All about tea", "First cup", "Second cup. It is hot"] {
+                let range = try Selection(of: block, in: text)
+                #expect(frame.textBlock(containing: range.lowerBound) == range, "\(block)")
+            }
+        }
+
+        @Test func readerSelectsInFrame() async throws {
+            let browser = try TestBrowser.launchTestPage(
+                html: """
+                    <!doctype html><title>Frame</title><button onclick="list.textContent='A new kettle is here. '.repeat(40)">Load</button>
+                    <div id="list">Old kettle.</div>
+                    <iframe sandbox srcdoc="<p>All about tea.</p><p>First cup.</p><p>Second cup.</p><p>Third cup.</p>"></iframe>
+                    <p>The end of the test page.</p>
+                    """, features: ["MacAccessibilityTextOperation"])
+            let page = try await TestBrowser.readable(in: browser)
+            var found: AXElement?
+            try await waitUntil(timeout: 10, "frame") {
+                found = findElement(role: .webArea, in: page.handle) { $0 != page.handle }
+                return found != nil && page.fullText?.contains("Third cup.") == true
+            }
+            let frame = try #require(found)
+            func selected() -> String? {
+                (try? frame.attribute(.selectedTextMarkerRange)).flatMap { try? frame.attribute(.stringForTextMarkerRange, for: $0) }
+            }
+            page.beginReading()
+            Teardown.add { page.endReading() }
+            page.selection = try Selection(of: "First cup.", in: try #require(page.fullText))
+            try await waitUntil(timeout: 5, "selection in the frame") { selected() == "First cup." }
+            #expect(page.highlighted == nil)
+            let button = try #require(findElement(role: AXRole(kAXButtonRole), in: page.handle))
+            try button.perform(AXAction(name: kAXPressAction))
+            try await waitUntil(timeout: 5, "page to grow") { page.fullText?.contains("new kettle") == true }
+            #expect(page.selectedText == "First cup.")
+            Defaults[.pauseBetweenUnits] = 1
+            let reader = makeSilentReader(recorder: StateRecorder())
+            #expect(reader.start(reading: page))
+            try await waitUntil(timeout: 10, "reading on in the frame") { selected() == "Third cup." }
+            reader.stop()
         }
     }
 }
