@@ -296,13 +296,16 @@ extension Pronunciation {
     }
 
     static func exportData(_ rules: [Pronunciation]) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(rules)
+        let objects = try rules.map { rule in
+            var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(rule)) as? [String: Any]
+            object?["id"] = nil
+            return object ?? [:]
+        }
+        return try JSONSerialization.data(withJSONObject: objects, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     }
 
     static func imported(from data: Data) throws -> [Pronunciation] {
-        try JSONDecoder().decode([Pronunciation].self, from: data)
+        try JSONDecoder().decode([Pronunciation].self, from: data).map(\.withNewID)
     }
 
     /// Same search (text, app, case, regex), whatever the replacement.

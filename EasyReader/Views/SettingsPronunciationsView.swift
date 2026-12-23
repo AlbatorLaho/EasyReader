@@ -197,7 +197,7 @@ struct SettingsPronunciationsView: View {
         picker = .init(
             title: source == "Examples" ? "Import Examples" : "Import from \(source)", action: "Import", rules: rules,
             notes: notes, listed: listed, unchecked: unchecked,
-            perform: { add($0.map(\.withNewID)) })
+            perform: add)
     }
 
     private func add(_ rules: [Pronunciation]) {

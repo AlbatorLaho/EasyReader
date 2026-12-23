@@ -278,7 +278,18 @@ struct PronunciationTests {
             Pronunciation(search: "GUI", replace: "gooey", appDomain: "com.example.app", ignoreCase: false),
             Pronunciation(search: #"(\d+)–(\d+)"#, replace: "$1 to $2", isRegex: true, enabled: false),
         ]
-        #expect(try Pronunciation.imported(from: Pronunciation.exportData(rules)) == rules)
+        let data = try Pronunciation.exportData(rules)
+        #expect(!String(decoding: data, as: UTF8.self).contains(#""id""#))
+        let imported = try Pronunciation.imported(from: data)
+        #expect(imported.map(\.search) == rules.map(\.search) && imported.map(\.replace) == rules.map(\.replace))
+        #expect(imported.map(\.appDomain) == rules.map(\.appDomain) && imported.map(\.enabled) == [true, false])
+        #expect(imported.map(\.ignoreCase) == [false, true] && imported.map(\.isRegex) == [false, true])
+    }
+
+    @Test func importGivesRepeatedIDsNewOnes() throws {
+        let entry = #"{"id": "0F3B1C52-7A1E-4D43-9C1A-2B6F2C0E8D11", "search": "GUI", "replace": "gooey"}"#
+        let rules = try Pronunciation.imported(from: Data("[\(entry), \(entry)]".utf8))
+        #expect(Set(rules.map(\.id)).count == 2)
     }
 
     @Test func importsRulesWithoutIDs() throws {
