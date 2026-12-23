@@ -99,6 +99,11 @@ extension IntegrationTests {
             let scrollView = try #require(reader.textView.enclosingScrollView)
             let documentView = try #require(scrollView.documentView)
             let options = ScrollOptions(padding: 40, duration: smooth ? 0.2 : 0)
+            func distanceFromTop(_ location: Int) -> CGFloat {
+                let rect = reader.textView.firstRect(forCharacterRange: NSRange(location: location, length: 10), actualRange: nil)
+                let clipView = scrollView.contentView
+                return clipView.convert(reader.window.convertFromScreen(rect), from: nil).minY - clipView.bounds.minY
+            }
             var distances: [CGFloat] = []
             for n in [250, 40, 180, 100, 260, 10] {
                 let start = (text as NSString).range(of: "Paragraph \(n).").location
@@ -106,11 +111,13 @@ extension IntegrationTests {
                 readable.selection = selection
                 scrollView.contentView.scroll(to: NSPoint(x: 0, y: n < 150 ? documentView.frame.height : 0))
                 readable.scroll(to: selection, options: options)
-                await settle(smooth ? 0.6 : 0.3)  // animation, then corrections 50 ms apart
-                let rect = try #require(reader.textView.firstRect(forCharacterRange: NSRange(location: start, length: 10), actualRange: nil) as NSRect?)
-                let inWindow = reader.window.convertFromScreen(rect)
-                let inClip = scrollView.contentView.convert(inWindow, from: nil)
-                distances.append(inClip.minY - scrollView.contentView.bounds.minY)
+                // Until it stays there: layout can move it again, slowly at first.
+                var checksInPlace = 0
+                try await waitUntil(timeout: 5, "paragraph \(n) staying at the padding") {
+                    checksInPlace = abs(distanceFromTop(start) - 40) < 2 ? checksInPlace + 1 : 0
+                    return checksInPlace == 8
+                }
+                distances.append(distanceFromTop(start))
             }
             let spread = (distances.max() ?? 0) - (distances.min() ?? 0)
             #expect(spread < 4, "distances from top: \(distances)")
