@@ -58,15 +58,18 @@ extension TextSelector {
         var next = position
         while abs(next - position) < 64, direction == .forward ? next < utf16.count : next > 0 {
             let unit = utf16[utf16.index(utf16.startIndex, offsetBy: direction == .forward ? next : next - 1)]
-            guard let scalar = Unicode.Scalar(unit), scalar == "\u{FFFC}" || CharacterSet.whitespacesAndNewlines.contains(scalar) else { break }
+            guard let scalar = Unicode.Scalar(unit), isBlank(scalar) else { break }
             next += direction == .forward ? 1 : -1
         }
         return next != position ? next : nil
     }
 
     private static func isBlank(_ selection: Selection, in string: String) -> Bool {
-        selection.substring(of: string).unicodeScalars.allSatisfy {
-            $0 == "\u{FFFC}" || CharacterSet.whitespacesAndNewlines.contains($0)
-        }
+        selection.substring(of: string).unicodeScalars.allSatisfy(isBlank)
+    }
+
+    /// Also objects, and the invisible characters web editors keep in empty lines.
+    private static func isBlank(_ scalar: Unicode.Scalar) -> Bool {
+        ["\u{FFFC}", "\u{FEFF}", "\u{200B}"].contains(scalar) || CharacterSet.whitespacesAndNewlines.contains(scalar)
     }
 }

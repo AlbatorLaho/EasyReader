@@ -467,5 +467,35 @@ extension IntegrationTests {
             try await waitUntil(timeout: 10, "reading on in the frame") { selected() == "Third cup." }
             reader.stop()
         }
+
+        /// A rich text editor: its value has line breaks the ranges don't count, and selections are reported late.
+        @Test func readsRichTextEditor() async throws {
+            let browser = try TestBrowser.launchTestPage(
+                html: """
+                    <!doctype html><title>Editor</title><p>The end of the test page.</p>
+                    <div role="textbox" aria-multiline="true" contenteditable="true"><div>First cup. Second cup.</div><div>Third cup.</div>
+                    <ul><li>Milk first.</li></ul><div>Fourth cup.</div></div>
+                    """)
+            let page = try await TestBrowser.readable(in: browser)
+            let box = try #require(findElement(role: .textArea, in: page.handle))
+            let editor = try #require(try box.readableElement() as? TextAreaReadableElement)
+            let text = try #require(editor.fullText)
+            // The browser can add the next line's bullet.
+            func selected() -> String? { (try? box.attribute(.selectedText))?.trimmingCharacters(in: .whitespacesAndNewlines.union(["•"])) }
+            for sentence in ["First cup.", "Second cup.", "Third cup.", "Milk first.", "Fourth cup."] {
+                let selection = try Selection(of: sentence, in: text)
+                editor.selection = selection
+                #expect(editor.selection == selection)
+                try await waitUntil(timeout: 3, "\(sentence) selected") { selected() == sentence }
+                #expect(editor.selection == selection)
+            }
+            editor.selection = Selection(0..<0)
+            try await waitUntil(timeout: 3, "caret at the start") { selected()?.isEmpty != false }
+            let recorder = StateRecorder()
+            let reader = makeSilentReader(recorder: recorder)
+            let stopped = recorder.expect(.stopped)
+            #expect(reader.start(reading: editor))
+            try await stopped.wait(timeout: 15)
+        }
     }
 }
