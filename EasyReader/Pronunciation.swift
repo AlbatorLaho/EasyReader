@@ -126,12 +126,10 @@ struct PronunciationExample {
             PronunciationExample(
                 name: "Reads v2.1 as “version 2.1”",
                 rule: Pronunciation(search: #"v(\d+(\.\d+)+)"#, replace: "version $1", isRegex: true)),
+            // Voices say w/o right on their own.
             PronunciationExample(
                 name: "Reads w/ as “with”",
-                rule: Pronunciation(search: "w/", replace: "with")),
-            PronunciationExample(
-                name: "Reads w/o as “without”",
-                rule: Pronunciation(search: "w/o", replace: "without")),
+                rule: Pronunciation(search: #"(?<!/)w/(?!\p{L}\b)\s*"#, replace: "with ", isRegex: true)),
             PronunciationExample(
                 name: "Reads &c and &c. as “et cetera”",
                 rule: Pronunciation(search: "&c", replace: "et cetera")),
