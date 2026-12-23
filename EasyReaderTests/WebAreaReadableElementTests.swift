@@ -184,6 +184,29 @@ extension IntegrationTests {
             #expect(after < before, "selection did not move up into view (\(before) → \(after))")
         }
 
+        @Test func scrollsOuterScrollView() async throws {
+            let nested = try WebTestPage.launch(arguments: [WebTestPage.inOuterScrollView])
+            Teardown.add { nested.terminate() }
+            var found: WebAreaReadableElement?
+            try await waitUntil(timeout: 10, "nested web test page") {
+                guard let window = (try? AXElement.application(pid: nested.processIdentifier).attribute(.windows))?.first,
+                    let element = findElement(role: .webArea, in: window)
+                else { return false }
+                found = try element.readableElement() as? WebAreaReadableElement
+                return found?.fullText?.contains("The end of the test page.") == true
+            }
+            let readable = try #require(found)
+            let text = try #require(readable.fullText)
+            let window = try #require(try readable.handle.attribute(.window)?.attribute(.frame))
+            for target in ["The end of the test page.", "Paragraph 20 ", "EasyReader test page"] {
+                let selection = try Selection(of: target, in: text)
+                readable.scroll(to: selection, options: ScrollOptions(padding: 16, duration: 0))
+                try? await waitUntil(timeout: 2) { readable.highlightRects(for: selection)?.first.map(window.contains) == true }
+                let rect = try #require(readable.highlightRects(for: selection)?.first, "\(target)")
+                #expect(window.contains(rect), "\(target)")
+            }
+        }
+
         /// Smooth scrolling animates WebKit's scroll bar and ends with the selection at the scroll area's top + padding.
         @Test func smoothScrollAnimatesScrollBar() async throws {
             let readable = try await readable()

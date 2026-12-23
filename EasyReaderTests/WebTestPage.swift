@@ -64,6 +64,9 @@ enum WebTestPage {
         </html>
         """
 
+    /// Argument: the page at full height in a scroll view around it.
+    static let inOuterScrollView = "in-outer-scroll-view"
+
     @MainActor
     static func run() -> Never {
         let app = NSApplication.shared
@@ -76,7 +79,15 @@ enum WebTestPage {
         )
         window.title = title
         let webView = WKWebView(frame: window.contentView?.bounds ?? .zero)
-        window.contentView = webView
+        if CommandLine.arguments.contains(inOuterScrollView) {
+            webView.frame.size.height = 5000
+            let scrollView = NSScrollView(frame: webView.frame)
+            scrollView.hasVerticalScroller = true
+            scrollView.documentView = webView
+            window.contentView = scrollView
+        } else {
+            window.contentView = webView
+        }
         webView.loadHTMLString(html, baseURL: nil)
         window.makeKeyAndOrderFront(nil)
         app.run()
@@ -89,9 +100,10 @@ enum WebTestPage {
     }
 
     /// Builds the fixture executable (once per source version) and starts it.
-    static func launch() throws -> Process {
+    static func launch(arguments: [String] = []) throws -> Process {
         let process = Process()
         process.executableURL = try executable()
+        process.arguments = arguments
         try process.run()
         return process
     }

@@ -34,11 +34,15 @@ final class WebAreaReadableElement: ReadableElement {
     private lazy var isFirefox = handle.parameterizedAttributeNames.contains("AXStartTextMarkerForTextMarkerRange")
     private lazy var scrollArea = try? handle.parent(with: .scrollArea)
     private lazy var window = try? handle.attribute(.window)
-    // WebKit only: Chromium exposes no scroll bars.
+    // WebKit only: Chromium exposes no scroll bars. They can be on an outer scroll area.
     private lazy var pageScroller: ScrollBarScroller? = {
-        guard let scrollArea else { return nil }
-        let scroller = ScrollBarScroller(scrollArea)
-        return scroller.hasVerticalScrollBar ? scroller : nil
+        var area = isChromium ? nil : scrollArea
+        while let current = area {
+            let scroller = ScrollBarScroller(current)
+            if scroller.hasVerticalScrollBar { return scroller }
+            area = try? current.parent(with: .scrollArea)
+        }
+        return nil
     }()
     /// Chromium with chrome://flags/#enable-accessibility-text-operation.
     private(set) lazy var canSelectByTextOperation =
@@ -238,9 +242,18 @@ final class WebAreaReadableElement: ReadableElement {
         let bounds = markerRange(for: selection, in: text).flatMap { try? handle.attribute(.boundsForTextMarkerRange, for: $0) }
         // WebKit: scroll bars and a document-sized frame, so scroll like a text area.
         if let bounds, bounds.size != .zero, let scroller = pageScroller, let scrollFrame = scroller.frame,
-            let pageFrame = try? handle.attribute(.frame), pageFrame.height > scrollFrame.height
+            let contentFrame = contentFrame(in: scroller), contentFrame.height > scrollFrame.height
         {
-            scroller.scroll(to: bounds, contentFrame: pageFrame, options: options)
+            guard scroller.scrollArea != scrollArea else {
+                scroller.scroll(to: bounds, contentFrame: contentFrame, options: options)
+                return
+            }
+            scroller.scroll(to: bounds, contentFrame: contentFrame, options: options) { [weak self] in
+                guard let self, let text = fullText, let contentFrame = self.contentFrame(in: scroller),
+                    let bounds = markerRange(for: selection, in: text).flatMap({ try? handle.attribute(.boundsForTextMarkerRange, for: $0) })
+                else { return nil }
+                return (bounds, contentFrame)
+            }
             return
         }
         if let bounds, let visible = visibleFrame() {
@@ -257,6 +270,14 @@ final class WebAreaReadableElement: ReadableElement {
         } catch {
             Log.scroll.debug("web area: AXScrollToVisible failed: \(error)")
         }
+    }
+
+    /// The page's frame, or that of everything in an outer scroll area.
+    private func contentFrame(in scroller: ScrollBarScroller) -> CGRect? {
+        guard let pageFrame = try? handle.attribute(.frame) else { return nil }
+        guard scroller.scrollArea != scrollArea else { return pageFrame }
+        let children = (try? scroller.scrollArea.attribute(.children)) ?? []
+        return children.filter { (try? $0.role()) != .scrollBar }.compactMap { try? $0.attribute(.frame) }.reduce(pageFrame) { $0.union($1) }
     }
 
     // MARK: Offsets ↔ markers
@@ -522,7 +543,7 @@ final class WebAreaReadableElement: ReadableElement {
     // The web area's frame is the whole document (Safari) or the viewport (Chromium).
     private func visibleFrame() -> CGRect? {
         guard var frame = try? handle.attribute(.frame) else { return nil }
-        if let scrollFrame = try? scrollArea?.attribute(.frame) {
+        if let scrollFrame = try? (pageScroller?.scrollArea ?? scrollArea)?.attribute(.frame) {
             frame = frame.intersection(scrollFrame)
         }
         if let windowFrame = try? window?.attribute(.frame) {

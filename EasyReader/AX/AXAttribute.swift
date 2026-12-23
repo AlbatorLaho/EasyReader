@@ -33,6 +33,7 @@ struct AXRole: RawRepresentable, Hashable {
     static let application = AXRole(kAXApplicationRole)
     static let window = AXRole(kAXWindowRole)
     static let scrollArea = AXRole(kAXScrollAreaRole)
+    static let scrollBar = AXRole(kAXScrollBarRole)
     static let textArea = AXRole(kAXTextAreaRole)
     static let webArea = AXRole("AXWebArea")
     static let staticText = AXRole(kAXStaticTextRole)
