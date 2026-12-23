@@ -15,10 +15,6 @@ struct SettingsGeneralView: View {
     @Default(.readerFontChangesDocuments) private var readerFontChangesDocuments
     @Default(.readSelectedTextFallback) private var readSelectedTextFallback
 
-    private static var loginItemsPath: String {
-        if #available(macOS 13.0, *) { "System Settings → General → Login Items" } else { "System Preferences → Users & Groups → Login Items" }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top, spacing: 20) {
@@ -27,8 +23,7 @@ struct SettingsGeneralView: View {
                         LaunchAtLogin.Toggle("Launch at login")
                             .info(
                                 "Start EasyReader when you log in.",
-                                "EasyReader starts in the background when you log in, ready for its shortcuts and media keys.",
-                                "You can also turn this off in \(Self.loginItemsPath)."
+                                "EasyReader starts in the background when you log in, ready for its shortcuts and media keys."
                             )
 
                         AppPresencePicker("Show in:", selection: $appPresence)
@@ -36,7 +31,6 @@ struct SettingsGeneralView: View {
                                 "Where EasyReader and its controls live.",
                                 "Menu bar: the menu bar icon has the controls. EasyReader shows in the Dock only while one of its windows is open.",
                                 "Dock: EasyReader stays in the Dock and ⌘-Tab. Right-click its Dock icon for the controls.",
-                                "Both: the menu bar icon and the Dock icon, as above.",
                                 "Opening EasyReader again (Finder, Spotlight, the Dock) opens Settings."
                             )
 
@@ -63,8 +57,8 @@ struct SettingsGeneralView: View {
                         Toggle("Always show documents in Light Mode", isOn: $readerAlwaysLight)
                             .info(
                                 "Show documents with dark text on a light background, even when your Mac is in Dark Mode.",
-                                "On: documents always show dark text on a light background, the way they'd print.",
-                                "Off: when your Mac is in Dark Mode, the Reader window is dark too, and the document's colors are adjusted to stay readable (black text turns light), like TextEdit's \"Use Dark Background for Windows\"."
+                                "On: documents always show dark text on a light background.",
+                                "Off: when your Mac is in Dark Mode, the Reader window is dark too, and the document's colors are adjusted to stay readable (black text turns light)."
                             )
 
                         Button(action: ReaderFontPanel.show) {
@@ -90,8 +84,6 @@ struct SettingsGeneralView: View {
                         Toggle("Open selection for unsupported apps", isOn: $readSelectedTextFallback)
                             .info(
                                 "In apps EasyReader can't read, Start reads your selection in a Reader window.",
-                                "EasyReader reads text views, web pages, PDFs and Apple Books in place, selecting each sentence as it reads.",
-                                "Other apps usually can't be read because they share little or nothing with accessibility.",
                                 "With this on, Start in those apps opens the text you selected in a Reader window and reads it there, like the open selection shortcut.",
                                 "If the app doesn't share its selection with accessibility, EasyReader copies it (⌘C), then puts your clipboard back. Clipboard history apps may still catch the copy."
                             )
@@ -166,9 +158,9 @@ struct SettingsGeneralView: View {
         ShortcutRecorder("Open selection:", name: .readSelectionInReaderWindow)
             .info(
                 "Read the selected text of any app in a Reader window.",
-                "Like Services → \"Read with EasyReader\", but it works in any app and you pick the shortcut.",
                 "It gets the app's selection through accessibility, or by copying it (⌘C) when the app doesn't share it, then puts your clipboard back. Clipboard history apps may still catch the copy.",
-                "The text opens in a Reader window and is read from the start. Formatting isn't kept."
+                "The text opens in a Reader window and is read from the start, without its formatting.",
+                "Services → \"Read with EasyReader\" keeps formatting, but works in fewer apps."
             )
     }
 

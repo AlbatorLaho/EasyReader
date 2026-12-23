@@ -89,7 +89,7 @@ struct SettingsReadingView: View {
                             "In PDFs, skip page numbers, running headers and footnotes.",
                             "On: in PDFs (like in Preview), EasyReader tries to skip running headers and footers (page numbers, titles repeated on each page), footnotes at the bottom of a page, and the small footnote marks in the text.",
                             "These are guesses and can now and then skip real text. If something seems missing, turn this off. Selecting text inside a footnote reads it either way.",
-                            "Some cleanup always happens: lines are joined into sentences across line, column and page breaks, words split by a hyphen at a line end are read whole, and headings are read on their own.",
+                            "Even with this off, lines are joined into sentences across line, column and page breaks, words split by a hyphen at a line end are read whole, and headings are read on their own.",
                             "A change applies the next time you start reading."
                         )
 
