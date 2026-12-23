@@ -7,7 +7,7 @@ import Testing
 struct PronunciationTests {
     @Test func codableRoundTrip() throws {
         let pronunciation = Pronunciation(
-            search: "GUI", replace: "gooey", appDomain: "com.apple.TextEdit", ignoreCase: false, wholeWord: false,
+            search: "GUI", replace: "gooey", appDomain: "com.apple.TextEdit", language: "en", ignoreCase: false, wholeWord: false,
             isRegex: true, isPhonetic: true, enabled: false
         )
         let data = try JSONEncoder().encode(pronunciation)
@@ -18,7 +18,7 @@ struct PronunciationTests {
     @Test func decodesLegacyRule() throws {
         let json = #"{"id":"0F3B1C52-7A1E-4D43-9C1A-2B6F2C0E8D11","search":"GUI","replace":"gooey","ignoreCase":false,"enabled":true}"#
         let rule = try JSONDecoder().decode(Pronunciation.self, from: Data(json.utf8))
-        #expect(rule.search == "GUI" && rule.replace == "gooey" && rule.appDomain == nil)
+        #expect(rule.search == "GUI" && rule.replace == "gooey" && rule.appDomain == nil && rule.language == nil)
         #expect(!rule.ignoreCase && rule.enabled)
         #expect(!rule.wholeWord && !rule.isRegex && !rule.isPhonetic)
     }
@@ -104,6 +104,22 @@ struct PronunciationTests {
         // Longer matches still win first.
         let phrase = Pronunciation(search: "tomato soup", replace: "soup")
         #expect(spoken("tomato soup", safari, phrase) == "soup")
+    }
+
+    @Test func languageSpecificRuleWinsTies() {
+        let all = Pronunciation(search: "once", replace: "one time")
+        let spanish = Pronunciation(search: "once", replace: "eleven", language: "es")
+        let safari = Pronunciation(search: "once", replace: "just once", appDomain: "com.apple.Safari")
+        #expect(spoken("once", all, spanish) == "eleven")
+        #expect(spoken("once", all, spanish, safari) == "just once")
+    }
+
+    @Test(
+        arguments: [
+            (nil, "en", true), (nil, nil, true), ("es", "es", true), ("es", "en", false), ("es", nil, false),
+        ] as [(String?, String?, Bool)])
+    func appliesToVoiceLanguage(rule: String?, voice: String?, applies: Bool) {
+        #expect(Pronunciation(search: "a", replace: "b", language: rule).applies(in: nil, language: voice) == applies)
     }
 
     @Test func emptyReplacementRemovesText() {
@@ -267,7 +283,7 @@ struct PronunciationTests {
     }
 
     @Test func withNewIDKeepsEverythingElse() {
-        let rule = Pronunciation(search: "GUI", replace: "gooey", appDomain: "com.example.app", isRegex: true)
+        let rule = Pronunciation(search: "GUI", replace: "gooey", appDomain: "com.example.app", language: "en", isRegex: true)
         let copy = rule.withNewID
         #expect(copy.id != rule.id)
         #expect(copy.matchesRule(of: rule) && copy.replace == rule.replace && copy.wholeWord == rule.wholeWord)
@@ -307,6 +323,9 @@ struct PronunciationTests {
         var b = Pronunciation(search: "GUI", replace: "goo-ee")
         #expect(a.matchesRule(of: b))
         b.appDomain = "com.example"
+        #expect(!a.matchesRule(of: b))
+        b.appDomain = nil
+        b.language = "es"
         #expect(!a.matchesRule(of: b))
     }
 }

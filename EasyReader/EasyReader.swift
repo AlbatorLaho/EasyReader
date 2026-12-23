@@ -263,17 +263,17 @@ final class EasyReader: NSObject {
         return readSelection(pausingFirst: pausingFirst)
     }
 
-    func pronunciations(with appDomain: String?) -> [Pronunciation] {
-        compiledPronunciations(with: appDomain).map(\.rule)
+    func pronunciations(with appDomain: String?, language: String? = nil) -> [Pronunciation] {
+        compiledPronunciations(with: appDomain, language: language).map(\.rule)
     }
 
     /// Decoded and compiled again only when the stored rules change.
-    private func compiledPronunciations(with appDomain: String?) -> [Pronunciation.Compiled] {
+    private func compiledPronunciations(with appDomain: String?, language: String?) -> [Pronunciation.Compiled] {
         let stored = UserDefaults.app.object(forKey: Defaults.Keys.pronunciations.name) as? NSObject
         if pronunciationCache == nil || pronunciationCache?.stored != stored {
             pronunciationCache = (stored, Defaults[.pronunciations].filter(\.enabled).map(Pronunciation.Compiled.init))
         }
-        return pronunciationCache?.rules.filter { $0.rule.appDomain == nil || $0.rule.appDomain == appDomain } ?? []
+        return pronunciationCache?.rules.filter { $0.rule.applies(in: appDomain, language: language) } ?? []
     }
 
     private func read(_ spoken: SpokenText, pausingFirst: Bool) {
@@ -373,7 +373,7 @@ final class EasyReader: NSObject {
             return false
         }
         if Defaults[.voices].filter(\.enabled).count > 1, let language = Language.detect(in: selectedText) { textLanguage = language }
-        let pronunciations = compiledPronunciations(with: readable?.appDomain)
+        let pronunciations = compiledPronunciations(with: readable?.appDomain, language: voiceSettings.language)
         if !pronunciations.isEmpty {
             Log.reader.debug("applying \(pronunciations.count) pronunciation(s) for \(readable?.appDomain ?? "any app")")
         }

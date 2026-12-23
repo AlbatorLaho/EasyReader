@@ -48,6 +48,35 @@ extension IntegrationTests {
             #expect(!rules.contains(where: isEditing))
         }
 
+        @Test func languageMenuListsEnabledLanguagesFirst() async throws {
+            Defaults[.voices] = ["fr", "es", "en"].map { VoiceSettings(language: $0) } + [VoiceSettings(language: "de", enabled: false)]
+            Defaults[.pronunciations][0].language = "de"
+            tableView.selectRowIndexes([0], byExtendingSelection: false)
+            await settle(0.3)
+            let button = try #require(
+                firstSubview(NSPopUpButton.self, in: window.contentView) { $0.menu?.items.first?.title == "All Languages" })
+            let enabled = Language.sortedByName(["fr", "es", "en"]).map { Language.name(of: $0) + ($0 == "fr" ? " (default)" : "") }
+            let expected = ["All Languages"] + enabled + ["Other Languages"]
+            let titles = button.itemTitles.filter { !$0.isEmpty }
+            #expect(titles == expected)
+            let others = try #require(button.menu?.items.last)
+            #expect(others.state == .on)
+            #expect(others.submenu?.items.filter { $0.state == .on }.map(\.title) == [Language.name(of: "de")])
+            #expect(others.submenu?.items.contains { $0.representedObject as? String == "fr" } == false)
+            #expect(button.title == Language.name(of: "de"))
+
+            let other = try #require(others.submenu?.items.first { $0.representedObject as? String == "it" })
+            others.submenu?.performActionForItem(at: others.submenu?.index(of: other) ?? 0)
+            await settle(0.3)
+            #expect(Defaults[.pronunciations][0].language == "it")
+            #expect(button.title == Language.name(of: "it"))
+            button.selectItem(at: 0)
+            button.sendAction(button.action, to: button.target)
+            await settle(0.3)
+            #expect(Defaults[.pronunciations][0].language == nil)
+            #expect(button.title == "All Languages")
+        }
+
         @Test func scrollBarTakesNoFocus() async throws {
             Defaults[.pronunciations] = (0..<20).map { Pronunciation(search: "word\($0)", replace: "x") }
             await settle(0.3)

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct SettingsPronunciationsView: View {
     @Default(.pronunciations) private var pronunciations
+    @Default(.voices) private var storedVoices
     @State private var selection: Set<Pronunciation.ID> = []
     @State private var previewText = "In room 204 we use LaTeX v2.09 for pages 3–5."
     @State private var importResult: ImportResult?
@@ -91,8 +92,11 @@ struct SettingsPronunciationsView: View {
 
     @ViewBuilder private var detail: some View {
         if let rule = binding(for: selectedID) {
-            RuleDetail(rule: rule, speak: Self.speak)
-                .id(rule.wrappedValue.id)
+            RuleDetail(
+                rule: rule, voiceLanguages: voices.map(\.language),
+                speak: { Self.speak($0, language: rule.wrappedValue.language) }
+            )
+            .id(rule.wrappedValue.id)
         } else {
             Text(selection.count > 1 ? "\(selection.count) pronunciations selected" : "Select a pronunciation, or click + to add one.")
                 .foregroundColor(.secondary)
@@ -102,9 +106,16 @@ struct SettingsPronunciationsView: View {
     /// The one selected rule; nil while several are.
     private var selectedID: Pronunciation.ID? { selection.count == 1 ? selection.first : nil }
 
+    private var voices: [VoiceSettings] { VoiceSettings.all(stored: storedVoices).filter(\.enabled) }
+
+    private var previewLanguage: String {
+        VoiceSettings.reading(voices.count > 1 ? Language.detect(in: previewText) : nil, in: voices).language
+    }
+
     private var previewRules: [Pronunciation] {
         let domain = binding(for: selectedID)?.wrappedValue.appDomain
-        return pronunciations.filter { $0.enabled && ($0.appDomain == nil || $0.appDomain == domain) }
+        let language = previewLanguage
+        return pronunciations.filter { $0.enabled && $0.applies(in: domain, language: language) }
     }
 
     private var previewSpoken: SpokenText {
@@ -217,12 +228,12 @@ struct SettingsPronunciationsView: View {
     }
 
     private func speakPreview() {
-        Self.speak(previewSpoken)
+        Self.speak(previewSpoken, language: previewLanguage)
     }
 
-    private static func speak(_ spoken: SpokenText) {
+    private static func speak(_ spoken: SpokenText, language: String?) {
         previewSynthesizer.stopSpeaking(at: .immediate)
-        previewSynthesizer.speak(AVSpeechUtterance(spoken, settings: .reading(nil)))
+        previewSynthesizer.speak(AVSpeechUtterance(spoken, settings: .reading(language)))
     }
 
     private struct ImportResult: Identifiable {
@@ -270,13 +281,14 @@ private struct RuleRow: View {
 extension Pronunciation {
     @MainActor var summary: String {
         let spoken = replace.isEmpty ? (isPhonetic ? "(no IPA)" : "(skipped)") : replace
-        return [spoken, appDomain.map(AppPicker.name(of:))]
+        return [spoken, language.map(Language.name(of:)), appDomain.map(AppPicker.name(of:))]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
 
 private struct RuleDetail: View {
     @Binding var rule: Pronunciation
+    let voiceLanguages: [String]
     let speak: (SpokenText) -> Void
 
     var body: some View {
@@ -294,6 +306,7 @@ private struct RuleDetail: View {
                     playButton("Speak this text with the pronunciation", applying: [rule])
                 }
             }
+            row("Language:") { LanguagePicker(language: $rule.language, voiceLanguages: voiceLanguages) }
             row("App:") { AppPicker(bundleID: $rule.appDomain).labelsHidden() }
             row("") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -366,9 +379,43 @@ private struct RuleDetail: View {
     }
 
     private func hint(_ rule: Pronunciation) -> String {
-        rule.isPhonetic
+        if let language = rule.language, !voiceLanguages.contains(language) {
+            return "Not used: \(Language.name(of: language)) isn't one of the languages turned on in Speech."
+        }
+        return rule.isPhonetic
             ? "Speak As holds IPA; the matched text is kept (and highlighted) as is, just pronounced from it."
             : "Matches are replaced in one pass: the earliest, then longest match wins."
+    }
+}
+
+private struct LanguagePicker: View {
+    @Binding var language: String?
+    let voiceLanguages: [String]
+
+    var body: some View {
+        SubmenuPicker(selection: $language, languages: voiceLanguages, menu: menu)
+            .accessibilityLabel(Text("Language"))
+            .help("Only use this pronunciation when reading text as this language")
+    }
+
+    private func menu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "All Languages", action: nil, keyEquivalent: "")
+        menu.addItem(.separator())
+        add(Set(voiceLanguages), to: menu)
+        menu.addItem(.separator())
+        let others = NSMenuItem(title: "Other Languages", action: nil, keyEquivalent: "")
+        others.submenu = NSMenu()
+        add(Set(Language.withVoices + [language].compactMap { $0 }).subtracting(voiceLanguages), to: others.submenu!)
+        menu.addItem(others)
+        return menu
+    }
+
+    private func add(_ languages: Set<String>, to menu: NSMenu) {
+        for code in Language.sortedByName(languages) {
+            let title = Language.name(of: code) + (code == voiceLanguages.first ? " (default)" : "")
+            menu.addItem(withTitle: title, action: nil, keyEquivalent: "").representedObject = code
+        }
     }
 }
 

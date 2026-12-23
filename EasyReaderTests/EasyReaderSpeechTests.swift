@@ -395,13 +395,20 @@ extension IntegrationTests {
 
         @Test(
             arguments: [
-                ("The kettle is on the stove.", "en-GB"), ("La tetera está en la cocina.", "es-ES"),
-                ("La théière est sur la table.", "en-GB"), ("42.", "en-GB"),
-            ])
-        func readsWithTheLanguagesVoice(text: String, voice: String) {
+                ("The kettle is on the stove.", "en-GB", "the pot is on the stove."),
+                ("La tetera está en la cocina.", "es-ES", "la pava está en la cocina."),
+                ("La théière est sur la table.", "en-GB", "La théière est sur la table."),
+                ("42.", "en-GB", "42."),
+            ] as [(String, String, String)])
+        func readsWithTheLanguagesVoiceAndRules(text: String, voice: String, spoken: String) {
             Defaults[.voices] = englishAndSpanish
+            Defaults[.pronunciations] = [
+                Pronunciation(search: "the kettle", replace: "the pot", language: "en"),
+                Pronunciation(search: "la tetera", replace: "la pava", language: "es"),
+            ]
             #expect(reader.start(reading: MockReadable(text)))
             #expect(reader.currentUtterance?.voice?.language == voice)
+            #expect(reader.spokenText?.text == spoken)
         }
 
         private var englishAndSpanish: [VoiceSettings] {

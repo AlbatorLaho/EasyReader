@@ -10,6 +10,8 @@ struct Pronunciation: Identifiable, Hashable, Codable, Defaults.Serializable {
     var replace: String
     /// Bundle ID of the app the rule is limited to; `nil` = all apps.
     var appDomain: String?
+    /// Language code (`en`) of the voices the rule is limited to; `nil` = all.
+    var language: String?
     var ignoreCase: Bool
     /// A match edge that's a word character can't touch another one; non-word edges (e.g. `:-)`) match anywhere.
     var wholeWord: Bool
@@ -22,6 +24,7 @@ struct Pronunciation: Identifiable, Hashable, Codable, Defaults.Serializable {
         search: String,
         replace: String,
         appDomain: String? = nil,
+        language: String? = nil,
         ignoreCase: Bool = true,
         wholeWord: Bool = true,
         isRegex: Bool = false,
@@ -32,6 +35,7 @@ struct Pronunciation: Identifiable, Hashable, Codable, Defaults.Serializable {
         self.search = search
         self.replace = replace
         self.appDomain = appDomain
+        self.language = language
         self.ignoreCase = ignoreCase
         self.wholeWord = wholeWord
         self.isRegex = isRegex
@@ -40,7 +44,7 @@ struct Pronunciation: Identifiable, Hashable, Codable, Defaults.Serializable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, search, replace, appDomain, ignoreCase, wholeWord, isRegex, isPhonetic, enabled
+        case id, search, replace, appDomain, language, ignoreCase, wholeWord, isRegex, isPhonetic, enabled
     }
 
     init(from decoder: Decoder) throws {
@@ -49,12 +53,17 @@ struct Pronunciation: Identifiable, Hashable, Codable, Defaults.Serializable {
         search = try container.decode(String.self, forKey: .search)
         replace = try container.decode(String.self, forKey: .replace)
         appDomain = try container.decodeIfPresent(String.self, forKey: .appDomain)
+        language = try container.decodeIfPresent(String.self, forKey: .language)
         ignoreCase = try container.decodeIfPresent(Bool.self, forKey: .ignoreCase) ?? true
         // Legacy rules matched anywhere.
         wholeWord = try container.decodeIfPresent(Bool.self, forKey: .wholeWord) ?? false
         isRegex = try container.decodeIfPresent(Bool.self, forKey: .isRegex) ?? false
         isPhonetic = try container.decodeIfPresent(Bool.self, forKey: .isPhonetic) ?? false
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+    }
+
+    func applies(in appDomain: String?, language: String?) -> Bool {
+        (self.appDomain == nil || self.appDomain == appDomain) && (self.language == nil || self.language == language)
     }
 
     func regularExpression() throws -> NSRegularExpression {
@@ -162,7 +171,7 @@ struct SpokenText: Equatable {
 
     private typealias Candidate = (range: NSRange, rule: Int, replacement: String, ipa: String?)
 
-    /// One pass: overlaps go to the earliest, then longest match, then an app-specific rule, then list order; replacements aren't matched again.
+    /// One pass: overlaps go to the earliest, then longest match, then an app-specific, then a language-specific rule, then list order; replacements aren't matched again.
     init(_ original: String, applying rules: [Pronunciation]) {
         self.init(original, compiled: rules.map(Pronunciation.Compiled.init))
     }
@@ -207,7 +216,9 @@ struct SpokenText: Equatable {
                 }
             }
         }
-        func generality(_ rule: Int) -> Int { rules[rule].rule.appDomain == nil ? 1 : 0 }
+        func generality(_ rule: Int) -> Int {
+            (rules[rule].rule.appDomain == nil ? 2 : 0) + (rules[rule].rule.language == nil ? 1 : 0)
+        }
         candidates.sort {
             ($0.range.location, -$0.range.length, generality($0.rule), $0.rule)
                 < ($1.range.location, -$1.range.length, generality($1.rule), $1.rule)
@@ -291,7 +302,7 @@ extension Pronunciation {
 
     var withNewID: Pronunciation {
         Pronunciation(
-            search: search, replace: replace, appDomain: appDomain, ignoreCase: ignoreCase, wholeWord: wholeWord,
+            search: search, replace: replace, appDomain: appDomain, language: language, ignoreCase: ignoreCase, wholeWord: wholeWord,
             isRegex: isRegex, isPhonetic: isPhonetic, enabled: enabled)
     }
 
@@ -310,7 +321,7 @@ extension Pronunciation {
 
     /// Same search (text, app, case, regex), whatever the replacement.
     func matchesRule(of other: Pronunciation) -> Bool {
-        search == other.search && appDomain == other.appDomain && ignoreCase == other.ignoreCase
+        search == other.search && appDomain == other.appDomain && language == other.language && ignoreCase == other.ignoreCase
             && isRegex == other.isRegex
     }
 }
