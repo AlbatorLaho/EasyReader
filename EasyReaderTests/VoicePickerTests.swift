@@ -12,4 +12,11 @@ struct VoicePickerTests {
         let languages = VoicePicker.languages(of: voices, locale: Locale(identifier: "en_US")).map(\.language)
         #expect(languages == ["English (United States)", "German (Germany)", "Spanish (Spain)"])
     }
+
+    @Test(arguments: [
+        ("Finnish (Finland)", "Finnish (Finland, Eloquence)"), ("Finnish", "Finnish (Eloquence)"), ("芬兰语（芬兰）", "芬兰语（芬兰，Eloquence）"),
+    ])
+    func eloquenceHeading(language: String, heading: String) {
+        #expect(VoicePicker.eloquenceHeading(language) == heading)
+    }
 }

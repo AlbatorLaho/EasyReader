@@ -41,7 +41,8 @@ struct VoicePicker: View {
         let defaults = Set(Set(voices.compactMap(\.languageCode)).compactMap { Language.defaultVoice(for: $0)?.identifier })
         for (heading, voices) in Self.languages(of: voices) {
             if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-            addSection(voices, under: heading, defaults: defaults, to: menu)
+            addSection(voices.filter { !$0.isEloquence }, under: heading, defaults: defaults, to: menu)
+            addSection(voices.filter(\.isEloquence), under: Self.eloquenceHeading(heading), defaults: defaults, to: menu)
         }
     }
 
@@ -61,6 +62,13 @@ struct VoicePicker: View {
         }
     }
 
+    /// Adds to the parentheses a language's name may already end with (full-width ones in Chinese and Japanese).
+    nonisolated static func eloquenceHeading(_ language: String) -> String {
+        if language.hasSuffix(")") { return language.dropLast() + ", Eloquence)" }
+        if language.hasSuffix("）") { return language.dropLast() + "，Eloquence）" }
+        return "\(language) (Eloquence)"
+    }
+
     nonisolated static func languages(
         of voices: [AVSpeechSynthesisVoice], locale: Locale = .current
     ) -> [(language: String, voices: [AVSpeechSynthesisVoice])] {
@@ -69,4 +77,9 @@ struct VoicePicker: View {
         }
         return groups.sorted { $0.language.localizedStandardCompare($1.language) == .orderedAscending }
     }
+}
+
+extension AVSpeechSynthesisVoice {
+    /// Apple's robotic voices, with the same names in every language.
+    fileprivate var isEloquence: Bool { identifier.hasPrefix("com.apple.eloquence.") }
 }
