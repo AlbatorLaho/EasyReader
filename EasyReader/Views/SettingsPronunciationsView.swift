@@ -16,51 +16,28 @@ struct SettingsPronunciationsView: View {
         VStack(alignment: .leading, spacing: 20) {
             GroupBox {
                 VStack(alignment: .leading, spacing: 0) {
-                    BackportTable($pronunciations, selection: $selection) {
-                        BackportTableColumn("On", value: { $0.enabled ? 0 : 1 }) { $rule in
-                            Toggle("Enabled", isOn: $rule.enabled).labelsHidden()
-                        }
-                        .width(32)
-                        BackportTableColumn("Text", value: \.search) { $rule in
-                            HStack(spacing: 4) {
-                                TextField("Text", text: $rule.search).textFieldStyle(.plain)
-                                if !rule.isRegex {
-                                    PlayButton(help: "Speak this text as it sounds without the pronunciation") {
-                                        Self.speak(SpokenText(rule.search, applying: []))
-                                    }
-                                    .controlSize(.small)
-                                    .disabled(rule.search.isEmpty)
-                                }
+                    HStack(spacing: 0) {
+                        List(selection: $selection) {
+                            ForEach(pronunciations) { rule in
+                                RuleRow(rule: rule)
                             }
+                            .onMove { pronunciations.move(fromOffsets: $0, toOffset: $1) }
                         }
-                        .width(min: 100, ideal: 280)
-                        BackportTableColumn("Speak As", value: \.replace) { $rule in
-                            HStack(spacing: 4) {
-                                TextField(rule.isPhonetic ? "IPA" : "Replacement", text: $rule.replace).textFieldStyle(.plain)
-                                if !rule.isRegex {
-                                    PlayButton(help: "Speak this text with the pronunciation") {
-                                        Self.speak(SpokenText(rule.search, applying: [rule]))
-                                    }
-                                    .controlSize(.small)
-                                    .disabled(rule.search.isEmpty)
-                                }
-                            }
-                        }
-                        .width(min: 100, ideal: 200)
-                        BackportTableColumn("App", value: { $0.appDomain.map(AppMenu.name(of:)) ?? "" }) { $rule in
-                            AppMenu(bundleID: $rule.appDomain)
-                        }
-                        .width(min: 80, cap: 120) { $0.appDomain.map(AppMenu.name(of:)) ?? "" }
+                        .settingsListStyle()
+                        .frame(width: 220)
+                        Divider()
+                        detail
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .onMove { pronunciations.move(fromOffsets: $0, toOffset: $1) }
-                    .frame(minHeight: 150)
+                    .frame(minHeight: 230)
+                    .border(Color(.separatorColor))
 
                     HStack(spacing: 4) {
                         Button(action: add) { Image(systemName: "plus").frame(width: 14) }
                             .help("Add a pronunciation")
-                        Button(action: removeSelected) { Image(systemName: "minus").frame(width: 14) }
+                        Button(action: confirmDeletion) { Image(systemName: "minus").frame(width: 14) }
                             .disabled(selection.isEmpty)
-                            .help("Remove the selected pronunciations")
+                            .help("Delete the selected pronunciations")
                         Spacer()
                         Menu("Import") {
                             Button("Examples…", action: importExamples)
@@ -82,19 +59,13 @@ struct SettingsPronunciationsView: View {
             }
 
             GroupBox {
-                // Always shown so selecting doesn't shift the layout.
-                RuleOptions(rule: binding(for: selectedID))
-            } label: {
-                Label("Options", systemImage: "slider.horizontal.3")
-            }
-
-            GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         TextField("Sample text", text: $previewText)
                         PlayButton(help: "Speak the preview with the current voice settings", action: speakPreview)
                     }
-                    Text(previewSpoken.text.isEmpty ? " " : previewSpoken.text)
+                    let preview = previewSpoken.text
+                    Text(preview.isEmpty ? " " : preview)
                         .foregroundColor(.secondary)
                 }
             } label: {
@@ -118,6 +89,16 @@ struct SettingsPronunciationsView: View {
         }
     }
 
+    @ViewBuilder private var detail: some View {
+        if let rule = binding(for: selectedID) {
+            RuleDetail(rule: rule, speak: Self.speak)
+                .id(rule.wrappedValue.id)
+        } else {
+            Text(selection.count > 1 ? "\(selection.count) pronunciations selected" : "Select a pronunciation, or click + to add one.")
+                .foregroundColor(.secondary)
+        }
+    }
+
     /// The one selected rule; nil while several are.
     private var selectedID: Pronunciation.ID? { selection.count == 1 ? selection.first : nil }
 
@@ -132,7 +113,7 @@ struct SettingsPronunciationsView: View {
 
     private var previewTitle: String {
         guard let domain = binding(for: selectedID)?.wrappedValue.appDomain else { return "Preview" }
-        return "Preview in \(AppMenu.name(of: domain))"
+        return "Preview in \(AppPicker.name(of: domain))"
     }
 
     private func binding(for id: Pronunciation.ID?) -> Binding<Pronunciation>? {
@@ -152,10 +133,22 @@ struct SettingsPronunciationsView: View {
         selection = [rule.id]
     }
 
-    private func removeSelected() {
-        guard let index = pronunciations.firstIndex(where: { selection.contains($0.id) }) else { return }
-        pronunciations.removeAll { selection.contains($0.id) }
-        selection = pronunciations.isEmpty ? [] : [pronunciations[min(index, pronunciations.count - 1)].id]
+    private func confirmDeletion() {
+        let ids = selection
+        let rules = pronunciations.filter { ids.contains($0.id) }
+        guard rules.contains(where: { !$0.search.isEmpty || !$0.replace.isEmpty }) else { return delete(ids) }
+        ResetDefaultsButton.Confirmation(
+            title: rules.count == 1 ? "Delete “\(rules[0].search.truncated(to: 40))”?" : "Delete \(rules.count) pronunciations?",
+            message: "This can't be undone.", button: "Delete", action: { delete(ids) }
+        ).ask()
+    }
+
+    private func delete(_ ids: Set<Pronunciation.ID>) {
+        guard let index = pronunciations.firstIndex(where: { ids.contains($0.id) }) else { return }
+        let rest = pronunciations.filter { !ids.contains($0.id) }
+        pronunciations = rest
+        // Later: the list clears the selection as its last row goes.
+        DispatchQueue.main.async { selection = rest.isEmpty ? [] : [rest[min(index, rest.count - 1)].id] }
     }
 
     private func importExamples() {
@@ -168,7 +161,7 @@ struct SettingsPronunciationsView: View {
 
     private func importFromVoiceOver() {
         guard let rules = Pronunciation.voiceOverPronunciations() else {
-            importResult = ImportResult(title: "Couldn't Read VoiceOver Pronunciations", message: "VoiceOver's preferences weren't found.")
+            importResult = ImportResult(title: "Couldn't Import Pronunciations", message: "VoiceOver's preferences weren't found.")
             return
         }
         offerImport(of: rules, from: "VoiceOver")
@@ -239,6 +232,10 @@ struct SettingsPronunciationsView: View {
     }
 }
 
+extension String {
+    fileprivate func truncated(to length: Int) -> String { count > length ? prefix(length) + "…" : self }
+}
+
 private struct PlayButton: View {
     let help: String
     let action: () -> Void
@@ -249,64 +246,113 @@ private struct PlayButton: View {
     }
 }
 
-private struct RuleOptions: View {
-    let rule: Binding<Pronunciation>?
-
-    private static let placeholder = Pronunciation(search: "", replace: "")
+private struct RuleRow: View {
+    let rule: Pronunciation
 
     var body: some View {
-        let rule = self.rule ?? .constant(Self.placeholder)
-        let isEnabled = self.rule != nil
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 20) {
-                Toggle("Ignore case", isOn: rule.ignoreCase)
-                    .disabled(!isEnabled)
-                Toggle("Whole words only", isOn: rule.wholeWord)
-                    .help("Don't match inside words, e.g. “GUI” in “GUIDE”")
-                    .disabled(!isEnabled)
-                Toggle("Regex", isOn: rule.isRegex)
-                    .disabled(!isEnabled)
-                    .info("Use regex to match patterns of text.") {
-                        Text("Regex (Regular Expression)").font(.headline)
-                        Text(
-                            "Text is an ICU regular expression. Speak As can use $1, $2… for the groups it captures, or stay empty to skip what matches. Import › Examples… has some of both."
-                        )
-                    }
-                Toggle("Phonetic (IPA)", isOn: rule.isPhonetic)
-                    .disabled(!isEnabled)
-                    .info("IPA spells out exactly how the matched text should sound.") {
-                        Text("IPA (International Phonetic Alphabet)").font(.headline)
-                        Text(
-                            "IPA writes down exactly how a word sounds, one symbol per sound. With this option on, Speak As holds IPA instead of replacement text, and the voice pronounces the matched text from it. Useful for names and words a voice gets wrong."
-                        )
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("tomato  →  təˈmɑːtəʊ  (British)")
-                            Text("tomato  →  təˈmeɪɾoʊ  (American)")
-                        }
-                        .font(.system(.body, design: .monospaced))
-                        Text(
-                            "Most dictionaries list a word's IPA between slashes, e.g. /təˈmɑːtəʊ/ on Wiktionary; copy it without the slashes. ˈ marks the stressed syllable. Use the preview's play button to check how it sounds with your voice."
-                        )
-                        .foregroundColor(.secondary)
-                    }
+        VStack(alignment: .leading, spacing: 1) {
+            if rule.search.isEmpty {
+                Text("New Pronunciation").italic()
+            } else {
+                Text(verbatim: rule.search)
             }
-            // One line in every state, so the box keeps its height.
+            Text(verbatim: rule.summary).font(.caption).foregroundColor(.secondary)
+        }
+        .lineLimit(1)
+        .opacity(rule.enabled ? 1 : 0.4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsRow()
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(Text(rule.enabled ? "" : "Disabled"))
+    }
+}
+
+extension Pronunciation {
+    @MainActor var summary: String {
+        let spoken = replace.isEmpty ? (isPhonetic ? "(no IPA)" : "(skipped)") : replace
+        return [spoken, appDomain.map(AppPicker.name(of:))]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+private struct RuleDetail: View {
+    @Binding var rule: Pronunciation
+    let speak: (SpokenText) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            row("") { Toggle("Enabled", isOn: $rule.enabled) }
+            row("Text:") {
+                HStack {
+                    TextField("Text", text: $rule.search)
+                    playButton("Speak this text as it sounds without the pronunciation", applying: [])
+                }
+            }
+            row("Speak As:") {
+                HStack {
+                    TextField(rule.isPhonetic ? "IPA" : "Nothing (skipped)", text: $rule.replace)
+                    playButton("Speak this text with the pronunciation", applying: [rule])
+                }
+            }
+            row("App:") { AppPicker(bundleID: $rule.appDomain).labelsHidden() }
+            row("") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("Ignore case", isOn: $rule.ignoreCase)
+                    Toggle("Whole words only", isOn: $rule.wholeWord)
+                        .help("Don't match inside words, e.g. “GUI” in “GUIDE”")
+                    Toggle("Regex", isOn: $rule.isRegex)
+                        .info("Use regex to match patterns of text.") {
+                            Text("Regex (Regular Expression)").font(.headline)
+                            Text(
+                                "Text is an ICU regular expression. Speak As can use $1, $2… for the groups it captures, or stay empty to skip what matches. Import › Examples… has some of both."
+                            )
+                        }
+                    Toggle("Phonetic (IPA)", isOn: $rule.isPhonetic)
+                        .info("IPA spells out exactly how the matched text should sound.") {
+                            Text("IPA (International Phonetic Alphabet)").font(.headline)
+                            Text(
+                                "IPA writes down exactly how a word sounds, one symbol per sound. With this option on, Speak As holds IPA instead of replacement text, and the voice pronounces the matched text from it. Useful for names and words a voice gets wrong."
+                            )
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("tomato  →  təˈmɑːtəʊ  (British)")
+                                Text("tomato  →  təˈmeɪɾoʊ  (American)")
+                            }
+                            .font(.system(.body, design: .monospaced))
+                            Text(
+                                "Most dictionaries list a word's IPA between slashes, e.g. /təˈmɑːtəʊ/ on Wiktionary; copy it without the slashes. ˈ marks the stressed syllable. Use the preview's play button to check how it sounds with your voice."
+                            )
+                            .foregroundColor(.secondary)
+                        }
+                }
+            }
             Group {
-                if !isEnabled {
-                    Text("Select one pronunciation to change its options.")
-                        .foregroundColor(.secondary)
-                } else if let error = regexError(rule.wrappedValue) {
+                if let error = regexError(rule) {
                     Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(error)")
                         .foregroundColor(.red)
                 } else {
-                    Text(hint(rule.wrappedValue))
+                    Text(hint(rule))
                         .foregroundColor(.secondary)
                 }
             }
             .font(.caption)
-            .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+    }
+
+    private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).frame(width: 68, alignment: .trailing)
+            content()
+        }
+    }
+
+    @ViewBuilder private func playButton(_ help: String, applying rules: [Pronunciation]) -> some View {
+        if !rule.isRegex {
+            PlayButton(help: help) { speak(SpokenText(rule.search, applying: rules)) }
+                .disabled(rule.search.isEmpty)
+        }
     }
 
     private func regexError(_ rule: Pronunciation) -> String? {
@@ -326,27 +372,35 @@ private struct RuleOptions: View {
     }
 }
 
-struct AppMenu: View {
+struct AppPicker: View {
     @Binding var bundleID: String?
 
-    // LaunchServices lookups cost ~15 ms each, and every row's menu lists every app.
+    // LaunchServices lookups cost ~15 ms each.
     private static var names: [String: String] = [:]
-    private static var cachedApps: [String]?
+    private static var icons: [String: NSImage] = [:]
+    private static let other = "other"
 
     var body: some View {
-        Menu {
-            Button("All Apps") { bundleID = nil }
+        Picker("App:", selection: Binding(get: { bundleID }, set: { if $0 == Self.other { chooseApp() } else { bundleID = $0 } })) {
+            Text("All Apps").tag(String?.none)
             Divider()
-            ForEach(Self.runningApps(), id: \.self) { id in
-                Button(Self.name(of: id)) { bundleID = id }
+            ForEach(apps, id: \.self) { app in
+                HStack {
+                    Image(nsImage: Self.icon(of: app))
+                    Text(Self.name(of: app))
+                }
+                .tag(Optional(app))
             }
             Divider()
-            Button("Other…", action: chooseApp)
-        } label: {
-            Text(bundleID.map(Self.name(of:)) ?? "All Apps")
+            Text("Other…").tag(Optional(Self.other))
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
+        .help("Only use this pronunciation in this app")
+    }
+
+    private var apps: [String] {
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.bundleIdentifier)
+        return Set(running + (bundleID.map { [$0] } ?? []))
+            .sorted { Self.name(of: $0).localizedStandardCompare(Self.name(of: $1)) == .orderedAscending }
     }
 
     private func chooseApp() {
@@ -358,6 +412,15 @@ struct AppMenu: View {
         bundleID = id
     }
 
+    static func icon(of bundleID: String) -> NSImage {
+        if let icon = icons[bundleID] { return icon }
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        let icon = url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .application)
+        icon.size = NSSize(width: 16, height: 16)
+        icons[bundleID] = icon
+        return icon
+    }
+
     static func name(of bundleID: String) -> String {
         if let name = names[bundleID] { return name }
         var name = bundleID
@@ -367,17 +430,5 @@ struct AppMenu: View {
         }
         names[bundleID] = name
         return name
-    }
-
-    /// Sorted by name; kept for one main-actor turn, in which every row's menu asks.
-    static func runningApps() -> [String] {
-        if let cachedApps { return cachedApps }
-        let ids = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular }
-            .compactMap(\.bundleIdentifier)
-        let apps = Array(Set(ids)).sorted { name(of: $0).localizedStandardCompare(name(of: $1)) == .orderedAscending }
-        cachedApps = apps
-        DispatchQueue.main.async { cachedApps = nil }
-        return apps
     }
 }

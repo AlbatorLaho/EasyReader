@@ -22,7 +22,6 @@ struct PronunciationPicker: View {
 
     let request: Request
     @State private var choices: [Choice]
-    @State private var selection: Pronunciation.ID?
     @Environment(\.presentationMode) private var presentationMode
 
     init(_ request: Request) {
@@ -33,42 +32,21 @@ struct PronunciationPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(request.title).font(.headline)
-            BackportTable($choices, selection: $selection) {
-                BackportTableColumn("") { $choice in
-                    HStack(spacing: 2) {
-                        Toggle("Chosen", isOn: $choice.isChosen).labelsHidden()
+            List {
+                ForEach($choices) { $choice in
+                    HStack {
+                        Toggle(isOn: $choice.isChosen) { label(for: choice.rule) }
+                        Spacer()
                         if request.listed.contains(choice.id) {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
                                 .help("Already in your list; importing it adds it again")
                         }
                     }
-                }
-                .width(40)
-                BackportTableColumn("Text") { $choice in
-                    Text(verbatim: choice.rule.search).lineLimit(1)
-                }
-                .width(min: 80, ideal: 170, max: 220)
-                BackportTableColumn("Speak As") { $choice in
-                    if choice.rule.replace.isEmpty, !choice.rule.isPhonetic {
-                        Text("(skipped)").foregroundColor(.secondary)
-                    } else {
-                        Text(verbatim: choice.rule.replace).lineLimit(1)
-                    }
-                }
-                .width(min: 70, ideal: 90, max: 140)
-                if request.notes.isEmpty {
-                    BackportTableColumn("App") { $choice in
-                        Text(choice.rule.appDomain.map(AppMenu.name(of:)) ?? "All Apps").lineLimit(1)
-                    }
-                    .width(min: 80, ideal: 120)
-                } else {
-                    BackportTableColumn("Description") { $choice in
-                        Text(request.notes[choice.id] ?? "").lineLimit(1).help(request.notes[choice.id] ?? "")
-                    }
-                    .width(min: 120, ideal: 280)
+                    .settingsRow()
                 }
             }
-            .frame(minHeight: 200)
+            .settingsListStyle()
+            .border(Color(.separatorColor))
 
             HStack {
                 Button(allChosen ? "Uncheck All" : "Check All") {
@@ -89,6 +67,17 @@ struct PronunciationPicker: View {
         }
         .padding()
         .frame(width: 640, height: 400)
+    }
+
+    private func label(for rule: Pronunciation) -> some View {
+        let note = request.notes[rule.id]
+        let summary = note == nil ? rule.summary : "\(rule.search)  →  \(rule.summary)"
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: note ?? rule.search)
+            Text(verbatim: summary).font(.caption).foregroundColor(.secondary)
+        }
+        .lineLimit(1)
+        .help(Text(verbatim: summary))
     }
 
     private var allChosen: Bool { choices.allSatisfy(\.isChosen) }

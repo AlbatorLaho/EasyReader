@@ -27,18 +27,32 @@ extension IntegrationTests {
             tableView.enclosingScrollView.map { $0.convert($0.bounds, to: nil) } ?? .zero
         }
 
-        /// The options box is always there (disabled without a selection), so selecting never resizes the table.
-        @Test func selectingKeepsLayout() async throws {
+        private func isEditing(_ rule: Pronunciation) -> Bool {
+            [rule.search, rule.replace].allSatisfy { text in
+                firstSubview(NSTextField.self, in: window.contentView) { $0.isEditable && $0.stringValue == text } != nil
+            }
+        }
+
+        @Test func selectingShowsDetailsAndKeepsLayout() async throws {
             let unselected = tableFrame
             #expect(unselected.height > 100)
             for row in [0, 1, 2, 0] {
                 tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
                 await settle()
                 #expect(tableFrame == unselected, "row \(row) (\(rules[row].search))")
+                #expect(isEditing(rules[row]), "row \(row)")
             }
             tableView.deselectAll(nil)
             await settle()
             #expect(tableFrame == unselected)
+            #expect(!rules.contains(where: isEditing))
+        }
+
+        @Test func scrollBarTakesNoFocus() async throws {
+            Defaults[.pronunciations] = (0..<20).map { Pronunciation(search: "word\($0)", replace: "x") }
+            await settle(0.3)
+            let scroller = try #require(tableView.enclosingScrollView?.verticalScroller)
+            #expect(!scroller.canBecomeKeyView)
         }
     }
 }
