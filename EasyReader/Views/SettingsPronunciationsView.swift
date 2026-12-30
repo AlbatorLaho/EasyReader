@@ -363,6 +363,7 @@ private struct RuleDetail: View {
                                 Text("tomato  →  təˈmeɪɾoʊ  (American)")
                             }
                             .font(.system(.body, design: .monospaced))
+                            Text("Not all voices support IPA (most Eloquence ones don't), and some skip sounds that aren't in their language.")
                             Text(
                                 "Most dictionaries list a word's IPA between slashes, e.g. /təˈmɑːtəʊ/ on Wiktionary; copy it without the slashes. ˈ marks the stressed syllable. Use the preview's play button to check how it sounds with your voice."
                             )
@@ -374,6 +375,9 @@ private struct RuleDetail: View {
                 if let error = regexError(rule) {
                     Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(error)")
                         .foregroundColor(.red)
+                } else if rule.isPhonetic, isUsed, let warning = Self.ipaWarning {
+                    Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(warning)")
+                        .foregroundColor(.secondary)
                 } else {
                     Text(hint(rule))
                         .foregroundColor(.secondary)
@@ -410,8 +414,15 @@ private struct RuleDetail: View {
         }
     }
 
+    private static var ipaWarning: String? {
+        if #available(macOS 13.0, *) { return nil }
+        return "IPA doesn't seem to work on this version of macOS. Turn off Phonetic and use normal letters instead, like “gooey” for “GUI”."
+    }
+
+    private var isUsed: Bool { rule.language.map(voiceLanguages.contains) ?? true }
+
     private func hint(_ rule: Pronunciation) -> String {
-        if let language = rule.language, !voiceLanguages.contains(language) {
+        if let language = rule.language, !isUsed {
             return "Not used: \(Language.name(of: language)) isn't one of the languages turned on in Speech."
         }
         return rule.isPhonetic
