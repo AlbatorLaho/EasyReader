@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.0.0 - 2026-12-30
+
+- Publish releases from a Linux runner
+- Warn that IPA doesn't work on macOS 11 and 12
+- Shorten explanations in Settings
+- Add font settings for the Reader window
+- Open links dropped on the Dock icon as pages
+- Import pronunciations from System Settings
+- Limit pronunciations to a language
+- Show pronunciations as a list with their settings beside it
+- Leave internal IDs out of exported pronunciations
+- Read w/ as “with” when no space follows it
+- List Eloquence voices under their own headings
+- Give each language its own voice, volume, speed and pitch
+- Skip buttons, text boxes and hidden text on web pages
+- Read the page when the cursor is in an empty message box
+- Fix selections in text boxes in Firefox and Chromium browsers
+- Read and select text in web page frames
+- Wait for scrolling to finish in the Reader window scroll test
+- Scroll web pages inside an outer scroll view
+- Keep paragraphs apart when reading in Firefox
+- Return to the Speed setting when reading stops
+- Show the menu bar when a service or Open With opens EasyReader
+
 ## 1.1.1 - 2026-12-09
 
 - Fit the pronunciations table's columns to their content
